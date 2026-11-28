@@ -210,6 +210,9 @@ AUDIT_DETAIL_SCHEMAS: dict[str, AuditDetailSchema] = {
     ),
     "support_chat.technician_joined": _schema("conversation_id", "message_count"),
     "support_chat.closed": _schema("conversation_id", "reason", "message_count"),
+    # Support tickets (issue #350). Identifiers only: a subject, description,
+    # submitter username, or intake token never enters the chain.
+    "ticket.created": _schema("ticket_id", "ticket_number", "intake_id"),
     # MeshCentral remote-desktop launch lifecycle (issue #62). Metadata only —
     # the minted login URL/cookie and MeshCentral admin credential are never
     # recorded in an audit detail, a log line, or an error message. NodeLink's
@@ -1550,9 +1553,10 @@ def scrub_text(text: str) -> str:
     path there is no verification that depends on the exact text."""
     if not text:
         return text
-    # Support-chat URLs are bearer credentials, including the short `t` field
-    # in a fragment (fragments never go to HTTP access logs, but may be pasted).
-    text = re.sub(r"https?://[^\s<>\"']+/chat[?#][^\s<>\"']*", REDACTED, text, flags=re.IGNORECASE)
+    # Support-chat and ticket-form URLs are bearer credentials, including the
+    # short `t` field in a fragment (fragments never go to HTTP access logs,
+    # but may be pasted).
+    text = re.sub(r"https?://[^\s<>\"']+/(?:chat|ticket)[?#][^\s<>\"']*", REDACTED, text, flags=re.IGNORECASE)
     text = _PEM_PRIVATE_KEY.sub(REDACTED, text)
     text = _BEARER.sub("Bearer " + REDACTED, text)
     text = _JWT.sub(REDACTED, text)

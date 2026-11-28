@@ -52,3 +52,13 @@ test("operator counts and search never confuse disabled administrators with acti
  assert.equal(admin.filterOperators(rows,"all"," ADMIN ").length,1);assert.deepEqual(admin.filterOperators(rows,"disabled",""),[rows[1]]);assert.deepEqual(admin.filterOperators(rows,"operator",""),[rows[2]]);
 });
 
+
+test("alerts can be narrowed to one endpoint, and the filter chips keep it (issue #350)", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.equal(view.parseAlertEndpoint(id), id);
+  assert.equal(view.parseAlertEndpoint([id]), id);
+  for (const bad of [undefined, "", "../x", "not-a-uuid"]) assert.equal(view.parseAlertEndpoint(bad), null);
+  assert.equal(view.alertsHref("active", id), `/alerts?endpoint=${id}`);
+  assert.equal(view.alertsHref("open", id), `/alerts?filter=open&endpoint=${id}`);
+  assert.equal(view.alertsHref("open", null), "/alerts?filter=open");
+});

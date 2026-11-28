@@ -34,6 +34,7 @@ from app.api import (
     script_library,
     shell_sessions,
     support_chat,
+    support_tickets,
 )
 from app.core import api_tokens as api_token_auth, metrics, public_api
 from app.core.retention_policy import validate_settings as validate_retention_settings
@@ -127,6 +128,9 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(support_chat.router, prefix="/api/v1")
 app.include_router(support_chat.agent_router, prefix="/api/v1")
 app.include_router(support_chat.operator_router, prefix="/api/v1")
+app.include_router(support_tickets.agent_router, prefix="/api/v1")
+app.include_router(support_tickets.intake_router, prefix="/api/v1")
+app.include_router(support_tickets.operator_router, prefix="/api/v1")
 app.include_router(assistant.router, prefix="/api/v1")
 app.include_router(mfa.router, prefix="/api/v1")
 app.include_router(admin_sessions.router, prefix="/api/v1")

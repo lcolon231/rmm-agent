@@ -43,7 +43,7 @@ def sqlite_url(path: Path) -> str:
 def test_assistant_migration_adds_bounded_private_history(tmp_path: Path):
     path = tmp_path / "assistant-migration.db"
     config = migration_config(sqlite_url(path))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0051"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0052"]
     command.upgrade(config, "0041")
     command.upgrade(config, "0042")
     with sqlite3.connect(path) as connection:
@@ -1375,3 +1375,28 @@ def test_public_api_token_migration_is_additive_and_forward_only(tmp_path: Path)
             connection.execute(key, ("i2", "1" * 64))
     with pytest.raises(RuntimeError, match="forward-only"):
         command.downgrade(config, "0050")
+
+
+def test_support_tickets_migration_is_additive_and_forward_only(tmp_path: Path):
+    """0052 (issue #350): ticket intake and ticket tables, nothing else."""
+    path = tmp_path / "support-tickets-migration.db"
+    config = migration_config(sqlite_url(path))
+    command.upgrade(config, "0051")
+    with sqlite3.connect(path) as connection:
+        before = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    command.upgrade(config, "0052")
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0052"
+        after = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert after - before == {"ticket_intakes", "tickets"}
+        connection.execute("INSERT INTO clients (id, name, created_at) VALUES ('c1', 'C', '2026-11-28')")
+        insert = (
+            "INSERT INTO tickets (id, client_id, number, status, priority, subject, description, "
+            "hostname, os, agent_version, created_at) VALUES "
+            "(?, 'c1', 1, 'open', 'normal', 's', 'd', 'h', 'o', 'v', '2026-11-28')"
+        )
+        connection.execute(insert, ("t1",))
+        with pytest.raises(sqlite3.IntegrityError):  # one number per tenant
+            connection.execute(insert, ("t2",))
+    with pytest.raises(RuntimeError, match="forward-only"):
+        command.downgrade(config, "0051")

@@ -56,6 +56,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     icon: MessagesSquare,
     items: [
       { label: "Support chat", href: "/support" },
+      { label: "Tickets", href: "/support/tickets" },
       { label: "AI assistant", href: "/assistant" },
     ],
   },

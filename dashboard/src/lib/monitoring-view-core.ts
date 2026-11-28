@@ -88,8 +88,20 @@ export function alertMatchesFilter(alert: Pick<MonitoringAlert, "state" | "last_
   }
 }
 
-export function alertsHref(filter: AlertFilter): string {
-  return filter === "active" ? "/alerts" : `/alerts?filter=${filter}`;
+const endpointId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The `?endpoint=` narrowing (linked from a ticket); anything but an id is ignored. */
+export function parseAlertEndpoint(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw && endpointId.test(raw) ? raw : null;
+}
+
+export function alertsHref(filter: AlertFilter, endpoint: string | null = null): string {
+  const params = new URLSearchParams();
+  if (filter !== "active") params.set("filter", filter);
+  if (endpoint) params.set("endpoint", endpoint);
+  const query = params.toString();
+  return query ? `/alerts?${query}` : "/alerts";
 }
 
 export type AlertTab = "summary" | "timeline" | "notifications";

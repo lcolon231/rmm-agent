@@ -56,8 +56,10 @@ export async function getMonitoringPolicy(
   return policy;
 }
 
-export async function getMonitoringAlerts(sessionToken: string): Promise<MonitoringAlert[]> {
-  const value = await nodelinkApiRequest<unknown>("/api/v1/monitoring/alerts?limit=200", {
+export async function getMonitoringAlerts(sessionToken: string, agentId: string | null = null): Promise<MonitoringAlert[]> {
+  // The server filters by endpoint, so one endpoint's alerts are not cut off by the page limit.
+  const query = agentId ? `limit=200&agent_id=${encodeURIComponent(agentId)}` : "limit=200";
+  const value = await nodelinkApiRequest<unknown>(`/api/v1/monitoring/alerts?${query}`, {
     method: "GET", sessionToken,
   });
   const alerts = monitoringAlertListFromUnknown(value);

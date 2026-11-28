@@ -4,8 +4,12 @@
 Line coverage hides refusal branches: a router can be 90% covered while most of
 its 403/404/409 paths have never run. This script reads a coverage.py JSON
 report (``pytest --cov=app --cov-branch --cov-report=json``), finds every
-``raise HTTPException(...)`` in ``app/api/*.py`` and ``app/main.py`` with the
-AST, and reports the ones whose line never executed, grouped by router.
+refusal site with the AST, and reports the ones whose line never executed,
+grouped by module. A refusal site is a ``raise HTTPException(...)`` in
+``app/api/*.py`` or ``app/main.py``, or a call to a refusal helper named
+``fail`` (``core.fail(...)``, ``await fail(...)``) in ``app/api`` or
+``app/core``. The helper's own raise runs whenever any caller does, so it
+cannot stand in for the calls.
 
 Usage (from ``server/``)::
 
@@ -45,17 +49,27 @@ def _is_http_exception(node: ast.Raise) -> bool:
     return isinstance(func, ast.Attribute) and func.attr == "HTTPException"
 
 
+def _is_fail_call(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+    return name == "fail"
+
+
 def raise_sites(root: Path = SERVER_ROOT) -> list[RaiseSite]:
-    files = sorted((root / "app" / "api").glob("*.py")) + [root / "app" / "main.py"]
+    api = sorted((root / "app" / "api").glob("*.py")) + [root / "app" / "main.py"]
+    core = sorted((root / "app" / "core").glob("*.py"))
     sites: list[RaiseSite] = []
-    for path in files:
+    for path in api + core:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         rel = path.relative_to(root).as_posix()
+        raises_count = path in api
         for func in ast.walk(tree):
             if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             for node in ast.walk(func):
-                if isinstance(node, ast.Raise) and _is_http_exception(node):
+                if _is_fail_call(node) or (raises_count and isinstance(node, ast.Raise) and _is_http_exception(node)):
                     sites.append(RaiseSite(rel, node.lineno, func.name))
     # A raise inside a nested function is visited once per enclosing function;
     # keep the innermost (last-visited) name for each line.
@@ -95,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
 
     totals = Counter(Path(site.path).stem for site in sites)
     misses = Counter(Path(site.path).stem for site in missing)
-    print(f"HTTPException sites: {len(sites)}  untriggered: {len(missing)}")
+    print(f"Refusal sites: {len(sites)}  untriggered: {len(missing)}")
     for router in sorted(totals, key=lambda name: (-misses[name], name)):
         print(f"  {router:<18} {misses[router]:>3} / {totals[router]}")
     if args.list:
@@ -104,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.max_uncovered is not None and len(missing) > args.max_uncovered:
         print(
-            f"FAIL: {len(missing)} untriggered HTTPException sites "
+            f"FAIL: {len(missing)} untriggered refusal sites "
             f"(limit {args.max_uncovered})",
             file=sys.stderr,
         )
