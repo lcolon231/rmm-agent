@@ -14,6 +14,16 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
+## Starting work on an issue
+
+Run this before the first edit for issue `<n>`; it is how parallel sessions see each other.
+
+1. **Look for prior work**: `gh issue develop --list <n>`, `git branch -a --list "<n>-*" "*issue-<n>*"`, and `gh pr list --state all --search "<n> in:title"`.
+   - A branch with commits beyond `main` (`git log --oneline origin/main..<branch>`) or any PR is prior work: stop and report it to the user.
+   - A linked branch with no commits beyond `main` is an empty claim: reuse it (`git switch -c <branch> origin/main`, then set its upstream).
+2. **Claim**: `gh issue edit <n> --add-assignee @me`, then `gh issue develop <n> --base main --checkout` when no linked branch exists. The issue page now shows the branch.
+3. **Work and commit on that branch**, and push it early so the claim carries the work.
+
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.

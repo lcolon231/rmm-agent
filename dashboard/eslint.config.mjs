@@ -55,6 +55,17 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // A failing assert on a DOM node inspects the whole happy-dom graph
+    // synchronously, so the runner hangs past --test-timeout (#301 retro).
+    files: ["test/ui/**/*.tsx"],
+    rules: {
+      "no-restricted-syntax": ["error", {
+        selector: "CallExpression[callee.object.name='assert'][callee.property.name=/^(equal|notEqual|strictEqual|notStrictEqual|deepEqual|notDeepEqual|deepStrictEqual|notDeepStrictEqual)$/] > MemberExpression.arguments[object.name='document'][property.name='activeElement']",
+        message: "Compare focus by identity: assert.ok(document.activeElement === el, \"why\"), or assert on a property such as its id.",
+      }],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

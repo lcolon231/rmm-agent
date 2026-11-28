@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues and specs live in GitHub Issues for lcolon231/rmm-agent (via `gh`). See `docs/agents/issue-tracker.md`.
+Issues and specs live in GitHub Issues for lcolon231/rmm-agent (via `gh`). See `docs/agents/issue-tracker.md`; before implementing an issue, check for prior work and claim it as its **Starting work on an issue** section describes.
 
 ### Triage labels
 
