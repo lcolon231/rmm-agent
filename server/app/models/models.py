@@ -96,6 +96,78 @@ class SupportMessage(Base):
     __table_args__ = (UniqueConstraint("conversation_id", "seq", name="uq_support_message_seq"),)
 
 
+class TicketStatus(str, enum.Enum):
+    open = "open"
+    in_progress = "in_progress"
+    resolved = "resolved"
+    closed = "closed"
+
+
+# Statuses that count against support_ticket_max_open_per_agent.
+TICKET_ACTIVE_STATUSES = (TicketStatus.open, TicketStatus.in_progress)
+
+
+class TicketPriority(str, enum.Enum):
+    low = "low"
+    normal = "normal"
+    high = "high"
+    urgent = "urgent"
+
+
+class TicketIntake(Base):
+    """A single-use credential an agent mints so the end user can submit one ticket.
+
+    Only the SHA-256 of the intake token is stored. Submitting spends it
+    (``spent_at`` set, hash cleared); rows are also what the hourly per-endpoint
+    intake bound counts.
+    """
+
+    __tablename__ = "ticket_intakes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(String(64))
+    token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # The Windows user the tray reports; NULL until the tray supplies it.
+    submitter_username: Mapped[str | None] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    spent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (Index("ix_ticket_intakes_agent_created", "agent_id", "created_at"),)
+
+
+class Ticket(Base):
+    """A request an end user submitted from an endpoint (see GLOSSARY.md)."""
+
+    __tablename__ = "tickets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    # Kept when the endpoint is deleted; the context snapshot still names it.
+    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"))
+    # Numbered per tenant, so a ticket number discloses nothing about other tenants.
+    number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[TicketStatus] = mapped_column(Enum(TicketStatus, native_enum=False), default=TicketStatus.open)
+    priority: Mapped[TicketPriority] = mapped_column(Enum(TicketPriority, native_enum=False), default=TicketPriority.normal)
+    category: Mapped[str | None] = mapped_column(String(64))
+    assignee_operator_id: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+    # Scrubbed text only (redaction.scrub_text).
+    subject: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text)
+    submitter_username: Mapped[str | None] = mapped_column(String(256))
+    # Context snapshot at submission.
+    hostname: Mapped[str] = mapped_column(String(255), default="")
+    os: Mapped[str] = mapped_column(String(201), default="")
+    agent_version: Mapped[str] = mapped_column(String(50), default="")
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # First time an operator opened the ticket; NULL drives the new-ticket badge.
+    viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("client_id", "number", name="uq_ticket_client_number"),
+        Index("ix_tickets_client_status", "client_id", "status"),
+        Index("ix_tickets_agent_status", "agent_id", "status"),
+    )
+
+
 class OperatorRole(str, enum.Enum):
     """What a human operator may do. Ordered from least to most privilege.
 

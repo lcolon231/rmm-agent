@@ -80,3 +80,7 @@ enrollment_limiter = LoginRateLimiter(
 support_chat_limiter = LoginRateLimiter(max_failures=90, window_seconds=60)
 support_chat_send_limiter = LoginRateLimiter(max_failures=20, window_seconds=60)
 support_chat_open_limiter = LoginRateLimiter(max_failures=6, window_seconds=60)
+
+# Count ticket-form submissions per intake. The token is single use, so this
+# only bounds retries against one intake (bad input, a cap refusal).
+support_ticket_submit_limiter = LoginRateLimiter(max_failures=10, window_seconds=60)

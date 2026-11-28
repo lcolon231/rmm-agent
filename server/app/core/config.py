@@ -514,6 +514,14 @@ class Settings(BaseSettings):
     support_chat_retention_days: int = Field(default=30, ge=0)
     support_chat_notice_version: str = "1"
 
+    # Endpoint support tickets (issue #350). The end-user form is served at the
+    # support chat origin (support_chat_base_url). Each cap may be lowered, not raised.
+    support_ticket_intake_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    support_ticket_max_subject_bytes: int = Field(default=200, ge=1, le=200)
+    support_ticket_max_description_bytes: int = Field(default=4096, ge=1, le=4096)
+    support_ticket_max_open_per_agent: int = Field(default=5, ge=1, le=5)
+    support_ticket_max_intakes_per_hour: int = Field(default=5, ge=1, le=5)
+
     # --- Multi-region relays (issue #87) ---
     # Off by default: while disabled, any request carrying relay forwarding
     # headers is refused (fail closed) and heartbeats carry no routing manifest,

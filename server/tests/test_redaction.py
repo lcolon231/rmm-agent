@@ -1600,6 +1600,11 @@ PRODUCER_DETAILS = {
         "reason": "idle",
         "message_count": 2,
     },
+    "ticket.created": {
+        "ticket_id": ID1,
+        "ticket_number": 7,
+        "intake_id": ID2,
+    },
     "meshcentral.launch_requested": {
         "launch_id": ID1,
         "agent_id": ID2,

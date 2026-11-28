@@ -29,6 +29,7 @@ export type SidebarData = {
   selectedSiteId?: string;
   selectionError?: boolean;
   supportUnread: number;
+  ticketsNew: number;
   integrity: IntegrityView;
 };
 
@@ -198,8 +199,14 @@ function CountPill({ value, label }: { value: number; label: string }) {
   );
 }
 
+/** Nav items that carry a count badge, and what the count means. */
+const BADGES: Record<string, { count: (data: SidebarData) => number; label: string }> = {
+  "/support": { count: (data) => data.supportUnread, label: "unread" },
+  "/support/tickets": { count: (data) => data.ticketsNew, label: "new" },
+};
+
 function itemCount(href: string, data: SidebarData) {
-  return href === "/support" ? data.supportUnread : 0;
+  return BADGES[href]?.count(data) ?? 0;
 }
 
 function NavGroups({ data, onNavigate }: { data: SidebarData; onNavigate: () => void }) {
@@ -281,7 +288,7 @@ function NavGroups({ data, onNavigate }: { data: SidebarData; onNavigate: () => 
                       )}
                     >
                       <span className="flex-1">{item.label}</span>
-                      <CountPill value={itemCount(item.href, data)} label="unread" />
+                      <CountPill value={itemCount(item.href, data)} label={BADGES[item.href]?.label ?? "unread"} />
                     </Link>
                   </li>
                 );

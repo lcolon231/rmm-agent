@@ -31,18 +31,18 @@ export type AppShellProps = {
   children: ReactNode;
 };
 
-function useSupportUnread() {
-  // Poll the cheap unread-count route so the Support chat badge stays current
-  // without a full navigation refresh.
-  const [unread, setUnread] = useState(0);
+function usePolledCount(path: string, field: "unread" | "new") {
+  // Poll a cheap count route so a Support badge stays current without a full
+  // navigation refresh.
+  const [count, setCount] = useState(0);
   useEffect(() => {
     let stopped = false;
     async function poll() {
       try {
-        const response = await fetch("/api/support/unread-count", { cache: "no-store" });
+        const response = await fetch(path, { cache: "no-store" });
         if (response.ok) {
           const data = await response.json();
-          if (!stopped && Number.isInteger(data?.unread)) setUnread(data.unread);
+          if (!stopped && Number.isInteger(data?.[field])) setCount(data[field]);
         }
       } catch {
         /* transient; next tick retries */
@@ -54,8 +54,8 @@ function useSupportUnread() {
       stopped = true;
       clearInterval(timer);
     };
-  }, []);
-  return unread;
+  }, [path, field]);
+  return count;
 }
 
 function formatClock(date: Date) {
@@ -108,7 +108,8 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname() ?? activePath;
   const integrity = useAuditIntegrity();
-  const supportUnread = useSupportUnread();
+  const supportUnread = usePolledCount("/api/support/unread-count", "unread");
+  const ticketsNew = usePolledCount("/api/support/tickets/new-count", "new");
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [signOutError, setSignOutError] = useState("");
@@ -139,6 +140,7 @@ export function AppShell({
     selectedSiteId,
     selectionError,
     supportUnread,
+    ticketsNew,
     integrity,
   };
 

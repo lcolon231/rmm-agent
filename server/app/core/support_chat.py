@@ -30,12 +30,23 @@ def fail(code, status=400):
     raise HTTPException(status, detail={"code": "support_chat_" + code})
 
 
-def base_url():
+def configured_origin():
+    """The end-user page origin, or None when it is unset or unsafe.
+
+    Shared with support tickets, whose form is served alongside the chat page.
+    """
     base = (settings.support_chat_base_url or "").rstrip("/")
     parsed = urlsplit(base)
     local = settings.debug and parsed.hostname in ("localhost", "127.0.0.1")
     if (not parsed.hostname or parsed.username or parsed.password or parsed.path
             or parsed.query or parsed.fragment or (parsed.scheme != "https" and not (local and parsed.scheme == "http"))):
+        return None
+    return base
+
+
+def base_url():
+    base = configured_origin()
+    if base is None:
         fail("not_configured", 503)
     return base
 

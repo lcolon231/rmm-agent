@@ -35,6 +35,8 @@ export const ALERT_LIST_LIMIT = 200;
 
 type AlertsViewProps = {
   filter: AlertFilter;
+  /** Narrows the list to one endpoint; filter chips keep it. */
+  endpoint?: string | null;
   /** null when the alert list could not be loaded. */
   rows: MonitoringAlert[] | null;
   loaded: number;
@@ -101,7 +103,7 @@ function AlertDrawer({ alert, onClose }: { alert: MonitoringAlert | null; onClos
   );
 }
 
-export function AlertsView({ filter, rows, loaded, counts, unassigned }: AlertsViewProps) {
+export function AlertsView({ filter, endpoint = null, rows, loaded, counts, unassigned }: AlertsViewProps) {
   const router = useRouter();
   const [selected, setSelected] = useState<MonitoringAlert | null>(null);
 
@@ -135,7 +137,7 @@ export function AlertsView({ filter, rows, loaded, counts, unassigned }: AlertsV
       filter === "active" ? (
         <EmptyState icon={CircleCheck} title="No alerts need attention" body="Every monitored check is healthy, or its alert has been resolved." />
       ) : (
-        <EmptyState title="No alerts match" body="Nothing in the loaded alerts matches this filter." actionLabel="Clear filters" onAction={() => router.push(alertsHref("active"))} />
+        <EmptyState title="No alerts match" body="Nothing in the loaded alerts matches this filter." actionLabel="Clear filters" onAction={() => router.push(alertsHref("active", endpoint))} />
       )
     ) : undefined;
 
@@ -168,7 +170,7 @@ export function AlertsView({ filter, rows, loaded, counts, unassigned }: AlertsV
           <FilterBar>
             <div role="group" aria-label="Filter alerts" className="flex flex-wrap gap-2">
               {ALERT_FILTERS.map((name) => (
-                <FilterChip key={name} href={alertsHref(name)} selected={filter === name} count={counts?.[name]}>
+                <FilterChip key={name} href={alertsHref(name, endpoint)} selected={filter === name} count={counts?.[name]}>
                   {ALERT_FILTER_LABELS[name]}
                 </FilterChip>
               ))}
