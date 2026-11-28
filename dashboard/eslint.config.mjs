@@ -2,6 +2,8 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+import routeCoreUsesBff from "./eslint-rules/route-core-uses-bff.mjs";
+
 // Route cores written before the shared guard (#280). Migrate one, then drop it here.
 const LEGACY_ROUTE_CORES = [
   "admin-sessions",
@@ -18,6 +20,7 @@ const LEGACY_ROUTE_CORES = [
   "operator-management",
   "patch-policies",
   "script-library",
+  "support-chat",
   "webhook",
 ].map((name) => `src/lib/${name}-route-core.ts`);
 
@@ -30,7 +33,9 @@ const eslintConfig = defineConfig([
   {
     files: ["src/lib/*-route-core.ts"],
     ignores: ["src/lib/bff-route-core.ts", ...LEGACY_ROUTE_CORES],
+    plugins: { nodelink: { rules: { "route-core-uses-bff": routeCoreUsesBff } } },
     rules: {
+      "nodelink/route-core-uses-bff": "error",
       "no-restricted-imports": ["error", {
         patterns: [{
           group: ["./dashboard-auth-core*", "@/lib/dashboard-auth-core*"],

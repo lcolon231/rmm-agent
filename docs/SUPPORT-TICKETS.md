@@ -88,6 +88,16 @@ The intake bound counts intake rows in the database, not an in-process
 counter, so it holds across workers and restarts. Both per-endpoint bounds are
 checked while holding the endpoint's row lock.
 
+## Code
+
+| Surface | Server | Dashboard |
+|---|---|---|
+| Agent, intake, and operator routers | `server/app/api/support_tickets.py` | |
+| Intake token, bounds, submission, audit | `server/app/core/support_tickets.py` | |
+| End-user form and its proxy | | `src/app/ticket/page.tsx`, `src/components/support-ticket-form.tsx`, `src/app/api/ticket/[intakeId]/route.ts` → `src/lib/support-ticket-route-core.ts` |
+| Operator pages and BFF routes | | `src/app/support/tickets/`, `src/app/api/support/tickets/` → `src/lib/tickets-route-core.ts`, `src/lib/tickets.ts` |
+| Tests | `server/tests/test_support_tickets.py` | `test/support-ticket-route-core.test.ts`, `test/tickets-route-core.test.ts`, `test/ui/*ticket*.test.tsx` |
+
 ## Notifications
 
 _To be written: the tray's parameterless poll and what the end user sees. There

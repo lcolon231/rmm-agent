@@ -147,6 +147,16 @@ The end user is authenticated only by the conversation-scoped token, so the
 chain records the role (`support_chat:end_user`) rather than an identity it
 cannot prove. The endpoint's `agent_id` and the source IP identify the machine.
 
+## Code
+
+| Surface | Server | Dashboard |
+|---|---|---|
+| Agent, endpoint, and operator routers | `server/app/api/support_chat.py` | |
+| Write boundary, token, lifecycle audit | `server/app/core/support_chat.py` | |
+| End-user chat page and its proxy | | `src/app/chat/page.tsx`, `src/components/support-chat-panel.tsx`, `src/app/api/chat/[...parts]/route.ts` → `src/lib/support-chat-route-core.ts` |
+| Operator pages and BFF routes | | `src/app/support/`, `src/app/api/support/` → `src/lib/support-route-core.ts`, `src/lib/support.ts` |
+| Tests | `server/tests/test_support_chat*.py` | `test/support-chat-route-core.test.ts`, `test/support-route-core.test.ts`, `test/ui/support-*.test.tsx` |
+
 ## Out of scope
 
 - Attachments, images, and file transfer.

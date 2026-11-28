@@ -1730,17 +1730,23 @@ def test_every_production_action_has_exact_schema_and_documentation():
     source_actions, dynamic_calls = _source_audit_actions()
     # _apply_trust_change(action=...), and TenantAccess.record forwarding its
     # caller's action to audit.record.
+    # A new audit action is registered in three places; each message names one.
     assert dynamic_calls == 2
-    assert source_actions == set(AUDIT_DETAIL_SCHEMAS)
-    assert set(PRODUCER_DETAILS) == set(AUDIT_DETAIL_SCHEMAS)
+    assert source_actions == set(AUDIT_DETAIL_SCHEMAS), (
+        "register each audit.record action in AUDIT_DETAIL_SCHEMAS "
+        "(app/core/redaction.py), and drop schemas no producer uses"
+    )
+    assert set(PRODUCER_DETAILS) == set(AUDIT_DETAIL_SCHEMAS), (
+        "add a sample detail for each schema to PRODUCER_DETAILS (this file)"
+    )
 
     docs = (
         Path(__file__).resolve().parents[2] / "docs" / "AUDIT-EVENTS.md"
     ).read_text(encoding="utf-8")
     for action, schema in AUDIT_DETAIL_SCHEMAS.items():
-        assert f"`{action}`" in docs
+        assert f"`{action}`" in docs, f"add a `{action}` row to docs/AUDIT-EVENTS.md"
         for field in schema.stored_fields:
-            assert f"`{field}`" in docs
+            assert f"`{field}`" in docs, f"list `{field}` for `{action}` in docs/AUDIT-EVENTS.md"
 
 
 @pytest.mark.asyncio
