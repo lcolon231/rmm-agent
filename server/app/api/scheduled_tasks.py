@@ -109,7 +109,7 @@ async def _require_schedulable_script(
         )
     # The approval covers the version's bytes, so the schedule must carry
     # exactly those bytes (issue #383). Interim until the server supplies a
-    # library run's content itself (ADR-0004).
+    # library run's content itself (issue #382, Phase 1).
     if payload.get("script") != script_version.content:
         raise HTTPException(
             status_code=409, detail={"code": "script_content_mismatch"}
@@ -295,15 +295,13 @@ async def update_scheduled_task(
 
     # Checked before any field changes, so a refused update leaves the task as
     # it was. A new payload must clear the same gate a new schedule does.
-    payload_changed = body.payload is not None and body.payload != task.payload
-    if (
-        body.payload is not None
-        and payload_changed
-        and task.script_version_id is not None
-    ):
-        await _require_schedulable_script(
-            db, task.script_version_id, kind=task.kind, payload=body.payload
-        )
+    payload_changed = False
+    if body.payload is not None and body.payload != task.payload:
+        payload_changed = True
+        if task.script_version_id is not None:
+            await _require_schedulable_script(
+                db, task.script_version_id, kind=task.kind, payload=body.payload
+            )
 
     previous_payload_sha256 = _payload_digest(task.payload)
     now = _now()

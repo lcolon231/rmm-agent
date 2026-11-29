@@ -165,7 +165,8 @@ test("a written-by-hand schedule sends free text to a site chosen from a grouped
   assert.equal(sent[0].target_type, "site");
   assert.equal(sent[0].target_id, "site-g");
   assert.equal(sent[0].kind, "shell");
-  assert.deepEqual(sent[0].payload, { command: "uptime" });
+  // The agent reads {"script"} for shell as well as powershell.
+  assert.deepEqual(sent[0].payload, { script: "uptime" });
   assert.equal("script_version_id" in sent[0], false);
 });
 

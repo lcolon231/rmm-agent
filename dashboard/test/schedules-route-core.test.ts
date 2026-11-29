@@ -129,6 +129,15 @@ test("create explains a refusal to pin an unapproved script version", async () =
   assert.match((await response.json()).error, /no longer approved/);
 });
 
+test("create explains a refusal of a script that differs from the pinned version", async () => {
+  const response = await handleCreateSchedule(request("/api/schedules", "POST", createBody), {
+    createScheduledTask: async () => { throw apiError(409, "script_content_mismatch"); },
+    getSession: sessionFor("operator"),
+  });
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /does not match the approved library version/);
+});
+
 test("create forwards only the fields the service accepts", async () => {
   const double = upstream(task);
   const response = await handleCreateSchedule(
