@@ -105,6 +105,7 @@ from app.core.script_authorization import (
     authorize_command,
     decision_audit_detail,
 )
+from app.core.script_identity import resolve_script_identities
 from app.models.models import (
     Agent,
     AgentMeshMapping,
@@ -2561,12 +2562,21 @@ async def list_task_runs(
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
+    rows = result.all()
+    # Script names are library-wide and readonly-visible already, so this needs
+    # no tenant filter of its own; one query covers the whole page.
+    scripts = await resolve_script_identities(db, (cmd.script_version_id for cmd, _ in rows))
     now = _now()
     items = []
-    for cmd, hostname in result.all():
+    for cmd, hostname in rows:
         item = TaskRunItemOut.model_validate(cmd)
         item.status = _effective_command_status(cmd, now)
         item.hostname = hostname
+        script = scripts.get(cmd.script_version_id)
+        if script is not None:
+            item.script_id = script.script_id
+            item.script_name = script.script_name
+            item.script_version = script.script_version
         items.append(item)
     return TaskRunHistoryOut(
         items=items, page=page, page_size=page_size, total=total
