@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Route cores for the operator side of support tickets (issue #350).
+ * Route cores for the operator side of support tickets (issues #350, #353).
  *
  * The ticket routes in `server/app/api/support_tickets.py` require the
  * operator role, so readonly sessions are refused here before any token is
@@ -9,7 +9,8 @@
  * polls and which reads zero for a role that cannot see tickets.
  */
 
-import { authorizeSession, json, upstreamError, type GetSession } from "./bff-route-core.ts";
+import { authorizeSession, isRecord, isSameOriginRequest, json, upstreamError, type GetSession } from "./bff-route-core.ts";
+import { supportStartErrorMessage } from "./support-route-core.ts";
 import { ticketDetailFromUnknown, ticketSummariesFromUnknown } from "./support-ticket-core.ts";
 
 const SIGNED_OUT = "Sign in to view tickets.";
@@ -64,5 +65,39 @@ export async function handleTicketNewCount(
   } catch {
     // A badge must never break the shell; a failed poll reads as "nothing new".
     return json({ new: 0 });
+  }
+}
+
+const START_FAILED = "NodeLink Support could not be started. Try again.";
+
+function ticketChatErrorMessage(code: string | null, status: number): string {
+  if (code === "support_ticket_endpoint_removed") return "This ticket's endpoint has been removed, so support chat cannot be started.";
+  // The ticket, not the endpoint, is what a 404 hides here.
+  if (status === 404) return "Ticket not found.";
+  if (status === 403) return "Your role cannot start support chat for this ticket.";
+  return supportStartErrorMessage(code, status);
+}
+
+export async function handleStartTicketChat(
+  request: Request,
+  ticketId: string,
+  deps: { getSession: GetSession; startTicketSupportChat: (sessionToken: string, ticketId: string) => Promise<unknown> },
+): Promise<Response> {
+  if (!isSameOriginRequest(request)) return json({ error: "Support chat request was rejected." }, 403);
+  const auth = await authorizeSession(deps.getSession, {
+    minRole: "operator",
+    signedOut: "Sign in to start support chat.",
+    forbidden: "Your role cannot start support chat for this ticket.",
+  });
+  if (auth instanceof Response) return auth;
+  try {
+    const result = await deps.startTicketSupportChat(auth.sessionToken, ticketId);
+    if (!isRecord(result) || typeof result.conversation_id !== "string") return json({ error: START_FAILED }, 502);
+    return json({ conversation_id: result.conversation_id }, 201);
+  } catch (error) {
+    const upstream = upstreamError(error);
+    if (!upstream) return json({ error: START_FAILED }, 502);
+    const status = upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502;
+    return json({ error: ticketChatErrorMessage(upstream.code, upstream.status) }, status);
   }
 }

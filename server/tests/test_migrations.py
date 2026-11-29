@@ -43,7 +43,7 @@ def sqlite_url(path: Path) -> str:
 def test_assistant_migration_adds_bounded_private_history(tmp_path: Path):
     path = tmp_path / "assistant-migration.db"
     config = migration_config(sqlite_url(path))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0052"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0053"]
     command.upgrade(config, "0041")
     command.upgrade(config, "0042")
     with sqlite3.connect(path) as connection:
@@ -1400,3 +1400,21 @@ def test_support_tickets_migration_is_additive_and_forward_only(tmp_path: Path):
             connection.execute(insert, ("t2",))
     with pytest.raises(RuntimeError, match="forward-only"):
         command.downgrade(config, "0051")
+
+
+def test_ticket_support_conversation_link_migration_is_additive(tmp_path: Path):
+    """0053 (issue #353): one nullable column linking a ticket to a support chat."""
+    path = tmp_path / "ticket-chat-link-migration.db"
+    config = migration_config(sqlite_url(path))
+    command.upgrade(config, "0052")
+    with sqlite3.connect(path) as connection:
+        before = {row[1] for row in connection.execute("PRAGMA table_info(tickets)")}
+    command.upgrade(config, "0053")
+    with sqlite3.connect(path) as connection:
+        columns = {row[1]: row for row in connection.execute("PRAGMA table_info(tickets)")}
+        assert set(columns) - before == {"support_conversation_id"}
+        assert columns["support_conversation_id"][3] == 0  # nullable
+        links = {(row[2], row[3], row[6]) for row in connection.execute("PRAGMA foreign_key_list(tickets)")}
+        assert ("support_conversations", "support_conversation_id", "SET NULL") in links
+    with pytest.raises(RuntimeError, match="forward-only"):
+        command.downgrade(config, "0052")

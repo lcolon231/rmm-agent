@@ -289,7 +289,7 @@ function RemoteTab({ endpoint, operator }: { endpoint: EndpointDetailData; opera
       <Card title="Support chat" sub="Start a NodeLink Support conversation with the person signed in to this device.">
         <div className="p-5">
           <SupportChatLaunchButton
-            endpointId={endpoint.id}
+            launchPath={`/api/endpoints/${encodeURIComponent(endpoint.id)}/support-chat`}
             capable={endpoint.supported_capabilities.includes("support-chat-launch-v1")}
             trusted={trusted}
             canOpen={operator.role !== "readonly"}

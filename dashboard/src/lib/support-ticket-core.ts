@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Support tickets (issue #350): the end user's single-use intake link, the
+ * Support tickets (issues #350, #353): the end user's single-use intake link, the
  * form's byte bounds, and allowlisting parsers for the operator views.
  */
 
@@ -87,7 +87,16 @@ export type TicketSummary = {
 };
 
 export type TicketContext = { hostname: string; os: string; agent_version: string; last_heartbeat_at: string | null };
-export type TicketDetail = TicketSummary & { description: string; submitter_username: string | null; context: TicketContext };
+export type TicketDetail = TicketSummary & {
+  description: string;
+  submitter_username: string | null;
+  context: TicketContext;
+  /** The support chat last started from this ticket (issue #353). */
+  support_conversation_id: string | null;
+  endpoint_trusted: boolean;
+  /** Whether the endpoint can honor a technician-initiated chat launch. */
+  chat_launch_capable: boolean;
+};
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -142,6 +151,10 @@ export function ticketDetailFromUnknown(value: unknown): TicketDetail | null {
       agent_version: context.agent_version,
       last_heartbeat_at: optionalString(context.last_heartbeat_at),
     },
+    support_conversation_id: typeof r.support_conversation_id === "string" && uuid.test(r.support_conversation_id) ? r.support_conversation_id : null,
+    // Anything but an explicit true keeps the launch button disabled.
+    endpoint_trusted: r.endpoint_trusted === true,
+    chat_launch_capable: r.chat_launch_capable === true,
   };
 }
 

@@ -1,7 +1,7 @@
 # Endpoint support tickets
 
 > **Status: in progress.** Flow, threat model, and bounds describe the tracer
-> bullet shipped in issue #350. The remaining sections are filled in
+> bullet shipped in issue #350 and the ticket-to-chat follow-up in #353. The remaining sections are filled in
 > as the support-tickets work lands. Until a section is filled in, it states
 > what that section will cover. It does not describe behavior.
 
@@ -40,8 +40,21 @@ today the flow starts when the agent calls the intake route directly.
 5. Operators see the ticket on the dashboard's **Tickets** page in the Support
    nav group. The page has a tenant-scoped list, a detail view that links to the
    endpoint's inventory and alerts, and a badge counting tickets no operator
-   has opened yet. Opening a ticket clears it from the badge. The page is
-   read-only in this release; triage and resolution come later.
+   has opened yet. Opening a ticket clears it from the badge. Triage and
+   resolution come later.
+6. A ticket gives the end user no way to reply, so the detail view has a
+   **Start support chat** button (issue #353). It calls
+   `POST /api/v1/support/tickets/<id>/support-chat`, which runs the existing
+   technician-initiated launch ([support chat](SUPPORT-CHAT.md)) on the
+   ticket's endpoint: the same trust, `support-chat-launch-v1` capability, and
+   open-rate rules, and the same one-open-conversation-per-endpoint rule, so
+   starting again while a conversation is open reuses it. The ticket records
+   the conversation in `support_conversation_id` and the detail view links to
+   it. The button is disabled unless the endpoint is trusted and advertises
+   `support-chat-launch-v1`, exactly as on the endpoint page. A ticket whose
+   endpoint was removed offers no chat (409 `support_ticket_endpoint_removed`).
+   When chat retention prunes the conversation, the link is cleared and the
+   ticket stays.
 
 ## Threat model and authorization
 
@@ -50,6 +63,7 @@ today the flow starts when the agent calls the intake route directly.
 | Agent router `POST /api/v1/support/agent/ticket-intakes` | The agent's existing bearer credential. The agent must be trusted and advertise `support-ticket-v1` | The intake belongs to that endpoint and that endpoint's tenant |
 | Intake router `POST /api/v1/support/ticket-intakes/<id>` | The intake token alone | The browser holds an unspent credential for exactly one intake, on an endpoint that is still trusted |
 | Operator router `GET /api/v1/support/tickets[/<id>, /new-count]` | Operator session + tenant membership (operator role) | The operator can already see that tenant. Cross-tenant or missing tickets return 404, never 403 |
+| Operator router `POST /api/v1/support/tickets/<id>/support-chat` | Operator session (operator role) + `client_operator` or higher in the ticket's tenant | Cross-tenant or missing tickets return 404; a tenant viewer gets 403. The endpoint must still be trusted and launch-capable (409 otherwise) |
 
 The intake token is the only new credential. It is
 `secrets.token_urlsafe(32)`. Only its SHA-256 is stored, and it is compared in
@@ -65,7 +79,9 @@ credential, so `scrub_text` redacts `/ticket#…` URLs the same way it redacts
 `/chat#…` URLs. A refused submission (bad input, or the open-ticket cap) does
 not spend the token, so the end user can fix the input and resubmit.
 
-`ticket.created` is the only audit event. It records the ticket id, number, and
+`ticket.created` is the only ticket audit event. Starting a chat from a ticket
+records the existing `support_chat.opened` and `support_chat.token_minted`
+events, with the operator as actor, as a launch from the endpoint page does. It records the ticket id, number, and
 intake id, never the subject, description, submitter username, or token
 ([`AUDIT-EVENTS.md`](AUDIT-EVENTS.md)). The actor is the role
 `support_ticket:end_user`, because the token proves nothing about who typed
@@ -93,9 +109,10 @@ checked while holding the endpoint's row lock.
 | Surface | Server | Dashboard |
 |---|---|---|
 | Agent, intake, and operator routers | `server/app/api/support_tickets.py` | |
+| Chat launch shared with the endpoint page | `launch_technician_chat` in `server/app/api/support_chat.py` | `src/components/support-chat-launch-button.tsx` |
 | Intake token, bounds, submission, audit | `server/app/core/support_tickets.py` | |
 | End-user form and its proxy | | `src/app/ticket/page.tsx`, `src/components/support-ticket-form.tsx`, `src/app/api/ticket/[intakeId]/route.ts` → `src/lib/support-ticket-route-core.ts` |
-| Operator pages and BFF routes | | `src/app/support/tickets/`, `src/app/api/support/tickets/` → `src/lib/tickets-route-core.ts`, `src/lib/tickets.ts` |
+| Operator pages and BFF routes (including `[ticketId]/support-chat`) | | `src/app/support/tickets/`, `src/app/api/support/tickets/` → `src/lib/tickets-route-core.ts`, `src/lib/tickets.ts` |
 | Tests | `server/tests/test_support_tickets.py` | `test/support-ticket-route-core.test.ts`, `test/tickets-route-core.test.ts`, `test/ui/*ticket*.test.tsx` |
 
 ## Notifications

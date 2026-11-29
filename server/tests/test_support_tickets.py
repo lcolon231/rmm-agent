@@ -17,7 +17,8 @@ from app.core import audit
 from app.core import support_tickets as core
 from app.core.config import Settings, settings
 from app.core.database import AsyncSessionLocal, Base, engine
-from app.core.ratelimit import support_ticket_submit_limiter
+from app.core.ratelimit import support_chat_open_limiter, support_ticket_submit_limiter
+from app.core.retention import prune_expired
 from app.core.security import hash_password, hash_token
 from app.main import app
 from app.models.models import (
@@ -30,17 +31,20 @@ from app.models.models import (
     OperatorClientMembership,
     OperatorRole,
     Site,
+    SupportConversation,
     Ticket,
     TicketIntake,
 )
 
 CAPABILITY = "support-ticket-v1"
+CHAT_LAUNCH = "support-chat-launch-v1"
 
 
 @pytest.fixture
 async def env(monkeypatch):
     monkeypatch.setattr(settings, "support_chat_base_url", "https://support.example.test")
     support_ticket_submit_limiter.reset()
+    support_chat_open_limiter.reset()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
@@ -52,8 +56,9 @@ async def env(monkeypatch):
         site = Site(client_id=tenant.id, name="HQ")
         db.add(site)
         await db.flush()
-        # index 0 and 1: ticket-capable; index 2: predates support-ticket-v1.
-        capabilities = {0: ["support-chat-v1", CAPABILITY], 1: [CAPABILITY], 2: ["support-chat-v1"]}
+        # index 0 and 1: ticket-capable, and only 0 honors a technician chat
+        # launch; index 2: predates support-ticket-v1.
+        capabilities = {0: ["support-chat-v1", CHAT_LAUNCH, CAPABILITY], 1: [CAPABILITY], 2: ["support-chat-v1"]}
         agents = [
             Agent(site_id=site.id, hostname=f"TICKET-{i}", os="windows", os_version="10.0.22631",
                   agent_version="0.1.13", last_seen_at=core.now() - timedelta(minutes=2),
@@ -62,12 +67,15 @@ async def env(monkeypatch):
         ]
         tech = Operator(email="tech@nodelink.test", password_hash=hash_password("pw"), role=OperatorRole.operator)
         outsider = Operator(email="outsider@nodelink.test", password_hash=hash_password("pw"), role=OperatorRole.operator)
-        db.add_all([*agents, tech, outsider])
+        viewer = Operator(email="viewer@nodelink.test", password_hash=hash_password("pw"), role=OperatorRole.operator)
+        db.add_all([*agents, tech, outsider, viewer])
         await db.flush()
         db.add_all([
             OperatorClientMembership(operator_id=tech.id, client_id=tenant.id, role=ClientRole.client_operator,
                                      granted_by="test-seed", reason="test-seed"),
             OperatorClientMembership(operator_id=outsider.id, client_id=other.id, role=ClientRole.client_operator,
+                                     granted_by="test-seed", reason="test-seed"),
+            OperatorClientMembership(operator_id=viewer.id, client_id=tenant.id, role=ClientRole.client_readonly,
                                      granted_by="test-seed", reason="test-seed"),
         ])
         await db.commit()
@@ -362,3 +370,111 @@ async def test_ticket_created_audit_event_carries_no_ticket_text(env):
     stored = str(event.detail)
     for secret in (subject, description, "jdoe-private", auth["Authorization"].split()[1]):
         assert secret not in stored
+
+
+# --- Support chat from a ticket (issue #353) ---------------------------------
+
+async def filed(api, agent=0):
+    path, auth = await opened(api, agent)
+    assert (await submit(api, path, auth)).status_code == 201
+    tech = await login(api)
+    return tech, (await api.get("/support/tickets", headers=tech)).json()["tickets"][0]["id"]
+
+
+async def test_starting_a_chat_from_a_ticket_launches_it_and_links_the_conversation(env):
+    api, _, _ = env
+    tech, ticket_id = await filed(api)
+    before = (await api.get(f"/support/tickets/{ticket_id}", headers=tech)).json()
+    assert before["support_conversation_id"] is None
+    assert before["chat_launch_capable"] is True
+
+    started = await api.post(f"/support/tickets/{ticket_id}/support-chat", headers=tech)
+    assert started.status_code == 201, started.text
+    conversation_id = started.json()["conversation_id"]
+
+    # The endpoint is asked to open the chat on its next heartbeat.
+    beat = await api.post("/heartbeat", headers=agent_auth(0), json={})
+    assert beat.status_code == 200, beat.text
+    assert urlsplit(beat.json()["chat_launch_requested"]).path == "/chat"
+    detail = (await api.get(f"/support/tickets/{ticket_id}", headers=tech)).json()
+    assert detail["support_conversation_id"] == conversation_id
+    transcript = await api.get(f"/support/conversations/{conversation_id}", headers=tech)
+    assert transcript.status_code == 200
+    # Audited as the operator, exactly like a launch from the endpoint page.
+    async with AsyncSessionLocal() as db:
+        opened_events = (await db.scalars(select(AuditEvent).where(AuditEvent.action == "support_chat.opened"))).all()
+    assert [(e.actor, e.detail["conversation_id"]) for e in opened_events] == [("tech@nodelink.test", conversation_id)]
+
+
+async def test_endpoint_that_cannot_honor_a_technician_launch_is_not_launchable(env):
+    api, _, _ = env
+    # Agent 1 files tickets but does not advertise support-chat-launch-v1.
+    tech, ticket_id = await filed(api, agent=1)
+    detail = (await api.get(f"/support/tickets/{ticket_id}", headers=tech)).json()
+    assert (detail["endpoint_trusted"], detail["chat_launch_capable"]) == (True, False)
+    refused = await api.post(f"/support/tickets/{ticket_id}/support-chat", headers=tech)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "support_chat_unsupported"
+    assert (await api.get(f"/support/tickets/{ticket_id}", headers=tech)).json()["support_conversation_id"] is None
+
+
+async def test_starting_again_reuses_the_open_conversation_and_keeps_the_link(env):
+    api, _, _ = env
+    tech, first_ticket = await filed(api)
+    first = (await api.post(f"/support/tickets/{first_ticket}/support-chat", headers=tech)).json()["conversation_id"]
+    again = await api.post(f"/support/tickets/{first_ticket}/support-chat", headers=tech)
+    assert again.status_code == 201 and again.json()["conversation_id"] == first
+    # A second ticket on the same endpoint joins the conversation already open.
+    path, auth = await opened(api)
+    assert (await submit(api, path, auth, subject="Scanner jammed")).status_code == 201
+    second_ticket = next(t["id"] for t in (await api.get("/support/tickets", headers=tech)).json()["tickets"] if t["id"] != first_ticket)
+    joined = await api.post(f"/support/tickets/{second_ticket}/support-chat", headers=tech)
+    assert joined.json()["conversation_id"] == first
+    for ticket_id in (first_ticket, second_ticket):
+        assert (await api.get(f"/support/tickets/{ticket_id}", headers=tech)).json()["support_conversation_id"] == first
+
+
+async def test_only_client_operators_in_the_tenant_can_start_a_chat(env):
+    api, _, _ = env
+    _, ticket_id = await filed(api)
+    route = f"/support/tickets/{ticket_id}/support-chat"
+    viewer = await login(api, "viewer@nodelink.test")
+    assert (await api.get(f"/support/tickets/{ticket_id}", headers=viewer)).status_code == 200
+    assert (await api.post(route, headers=viewer)).status_code == 403
+    outsider = await login(api, "outsider@nodelink.test")
+    assert (await api.post(route, headers=outsider)).status_code == 404
+    tech = await login(api)
+    assert (await api.post("/support/tickets/00000000-0000-4000-8000-000000000000/support-chat", headers=tech)).status_code == 404
+    # No refusal launched anything.
+    assert (await api.post("/heartbeat", headers=agent_auth(0), json={})).json()["chat_launch_requested"] is None
+
+
+async def test_ticket_whose_endpoint_was_removed_cannot_start_a_chat(env):
+    api, ids, _ = env
+    tech, ticket_id = await filed(api)
+    async with AsyncSessionLocal() as db:
+        ticket = await db.get(Ticket, ticket_id)
+        ticket.agent_id = None  # what ondelete=SET NULL leaves behind
+        await db.commit()
+    detail = (await api.get(f"/support/tickets/{ticket_id}", headers=tech)).json()
+    assert (detail["endpoint_trusted"], detail["chat_launch_capable"]) == (False, False)
+    refused = await api.post(f"/support/tickets/{ticket_id}/support-chat", headers=tech)
+    assert refused.status_code == 409 and code(refused) == "support_ticket_endpoint_removed"
+
+
+async def test_chat_retention_clears_the_link_and_keeps_the_ticket(env):
+    api, _, _ = env
+    tech, ticket_id = await filed(api)
+    conversation_id = (await api.post(f"/support/tickets/{ticket_id}/support-chat", headers=tech)).json()["conversation_id"]
+    assert (await api.post(f"/support/conversations/{conversation_id}/close", headers=tech)).status_code == 200
+    old = core.now() - timedelta(days=settings.support_chat_retention_days + 1)
+    async with AsyncSessionLocal() as db:
+        conversation = await db.get(SupportConversation, conversation_id)
+        conversation.closed_at = old
+        await db.commit()
+    async with AsyncSessionLocal() as db:
+        assert (await prune_expired(db, settings)).support_chat_conversations_deleted == 1
+        await db.commit()
+    detail = await api.get(f"/support/tickets/{ticket_id}", headers=tech)
+    assert detail.status_code == 200
+    assert detail.json()["support_conversation_id"] is None

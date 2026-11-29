@@ -72,6 +72,7 @@ from app.models.models import (
     SupportConversationStatus,
     SupportMessage,
     TenantRetentionPolicy,
+    Ticket,
     WebhookDeliveryStatus,
 )
 
@@ -510,7 +511,8 @@ async def _prune_support_chat(
     Message bodies are incidental PHI with no minimum retention (issue #237), so
     they age out; the conversation's lifecycle audit events never held a body
     and are untouched. Only *closed* conversations qualify: an open one is live
-    support, whatever its age. Messages go first, then the emptied rows.
+    support, whatever its age. Messages go first, then ticket links (#353; the
+    ticket outlives its chat), then the emptied rows.
     """
     expired = select(SupportConversation.id).where(
         SupportConversation.status == SupportConversationStatus.closed,
@@ -521,6 +523,10 @@ async def _prune_support_chat(
         expired = expired.where(SupportConversation.client_id.not_in(exclude_clients))
     messages = await db.execute(
         delete(SupportMessage).where(SupportMessage.conversation_id.in_(expired)),
+        execution_options={"synchronize_session": False},
+    )
+    await db.execute(
+        update(Ticket).where(Ticket.support_conversation_id.in_(expired)).values(support_conversation_id=None),
         execution_options={"synchronize_session": False},
     )
     conversations = await db.execute(

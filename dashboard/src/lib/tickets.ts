@@ -23,3 +23,8 @@ export async function getTicketNewCount(sessionToken: string): Promise<number> {
   const count = (value as { new?: unknown } | null)?.new;
   return Number.isSafeInteger(count) && Number(count) >= 0 ? Number(count) : 0;
 }
+
+/** Launch (or reuse) the endpoint's support chat and link it to the ticket. */
+export async function startTicketSupportChat(sessionToken: string, ticketId: string): Promise<unknown> {
+  return nodelinkApiRequest<unknown>(`/api/v1/support/tickets/${encodeURIComponent(ticketId)}/support-chat`, { method: "POST", sessionToken });
+}

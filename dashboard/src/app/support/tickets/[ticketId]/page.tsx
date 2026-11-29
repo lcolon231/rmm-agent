@@ -29,7 +29,7 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
         status={ticket ? <TicketStatusBadge status={ticket.status} /> : undefined}
         description={ticket ? `Ticket #${ticket.number} from ${ticket.endpoint ?? "an unknown endpoint"}.` : undefined}
       />
-      {ticket ? <TicketDetailView ticket={ticket} /> : <ErrorState body="This ticket could not be loaded." />}
+      {ticket ? <TicketDetailView ticket={ticket} canStartChat={session.operator.role !== "readonly"} /> : <ErrorState body="This ticket could not be loaded." />}
     </PageStack>
   );
 }

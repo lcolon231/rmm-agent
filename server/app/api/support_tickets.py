@@ -3,7 +3,8 @@
 
 * agent router: the agent's own credential opens an intake for its endpoint;
 * intake router: the single-use intake token alone submits one ticket;
-* operator router: tenant-scoped, read-only list, detail, and new-ticket count.
+* operator router: tenant-scoped list, detail, and new-ticket count, plus
+  starting a support chat from a ticket (issue #353).
 """
 from uuid import UUID
 
@@ -12,12 +13,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_agent, require_role
-from app.api.support_chat import evidence, no_store
+from app.api.support_chat import can_launch_chat, evidence, launch_response, launch_technician_chat, no_store
 from app.core import support_tickets as core
 from app.core.database import get_db
 from app.core.ratelimit import support_ticket_submit_limiter
-from app.core.tenant_scope import assert_client_visible, client_id_filter
-from app.models.models import Agent, AgentTrustState, Operator, OperatorRole, Ticket, TicketIntake, TicketStatus
+from app.core.tenant_scope import assert_client_action, assert_client_visible, client_id_filter
+from app.models.models import Agent, AgentTrustState, ClientRole, Operator, OperatorRole, Ticket, TicketIntake, TicketStatus
 from app.schemas.support_tickets import TicketIntakeIn, TicketSubmitIn
 
 agent_router = APIRouter(prefix="/support/agent", dependencies=[Depends(no_store)])
@@ -121,10 +122,16 @@ async def ticket_detail(ticket_id: UUID, operator: Operator = Depends(require_ro
     if ticket.viewed_at is None:
         ticket.viewed_at = core.now()
         await db.flush()
+    agent = await db.get(Agent, ticket.agent_id) if ticket.agent_id else None
     return {
         **_summary(ticket),
         "description": ticket.description,
         "submitter_username": ticket.submitter_username,
+        "support_conversation_id": ticket.support_conversation_id,
+        # The launch route's own gate, so the button is never live for an
+        # endpoint that cannot honor a technician launch.
+        "endpoint_trusted": agent is not None and agent.trust_state == AgentTrustState.active,
+        "chat_launch_capable": can_launch_chat(agent),
         "context": {
             "hostname": ticket.hostname,
             "os": ticket.os,
@@ -132,3 +139,19 @@ async def ticket_detail(ticket_id: UUID, operator: Operator = Depends(require_ro
             "last_heartbeat_at": ticket.last_heartbeat_at,
         },
     }
+
+
+@operator_router.post("/{ticket_id}/support-chat", status_code=201)
+async def start_support_chat(ticket_id: UUID, request: Request, operator: Operator = Depends(require_role(OperatorRole.operator)), db: AsyncSession = Depends(get_db)):
+    """Launch (or reuse) the endpoint's support chat and link it to the ticket,
+    since a ticket gives the end user no way to reply."""
+    ticket = await db.scalar(select(Ticket).where(Ticket.id == str(ticket_id)).with_for_update())
+    if ticket is None:
+        raise HTTPException(404, detail=NOT_FOUND)
+    await assert_client_action(operator, ticket.client_id, db, minimum=ClientRole.client_operator, detail=NOT_FOUND)
+    if ticket.agent_id is None:
+        core.fail("endpoint_removed", 409)
+    conversation = await launch_technician_chat(db, request, operator, ticket.agent_id, not_found=NOT_FOUND)
+    ticket.support_conversation_id = conversation.id
+    await db.flush()
+    return launch_response(conversation)

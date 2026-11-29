@@ -6,13 +6,17 @@ import { MessageCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+/**
+ * Starts a technician-initiated support chat through `launchPath`, a
+ * same-origin BFF route that answers `{ conversation_id }`, then opens it.
+ */
 export function SupportChatLaunchButton({
-  endpointId,
+  launchPath,
   capable,
   trusted,
   canOpen,
 }: {
-  endpointId: string;
+  launchPath: string;
   capable: boolean;
   trusted: boolean;
   canOpen: boolean;
@@ -27,10 +31,7 @@ export function SupportChatLaunchButton({
     setPending(true);
     setMessage(null);
     try {
-      const response = await fetch(
-        `/api/endpoints/${encodeURIComponent(endpointId)}/support-chat`,
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
-      );
+      const response = await fetch(launchPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const body = await response.json().catch(() => ({})) as { conversation_id?: unknown; error?: unknown };
       if (!response.ok || typeof body.conversation_id !== "string") {
         throw new Error(typeof body.error === "string" ? body.error : "NodeLink Support could not be started.");
