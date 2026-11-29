@@ -8,6 +8,7 @@ export { CodeBlock, DefinitionList, Drawer } from "./drawer";
 export { Input, Select, Textarea } from "./field";
 export { FilterBar, FilterChip, SearchField } from "./filter-bar";
 export { Meter, meterLevel, METER_CRIT, METER_WARN, type MeterLevel } from "./meter";
+export { NamedId, rawIdClass } from "./named-id";
 export { riskRank, sortByRisk } from "./risk";
 export { cardClass, StatRow, StatTile } from "./stat-tile";
 export { EmptyState, ErrorState, Skeleton } from "./states";

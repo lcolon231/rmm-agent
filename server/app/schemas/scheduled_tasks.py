@@ -80,6 +80,11 @@ class ScheduledTaskOut(BaseModel):
     timezone: str
     kind: CommandKind
     script_version_id: str | None
+    # The library script that version belongs to, resolved for display (#360).
+    # Null when there is no version or it can no longer be found.
+    script_id: str | None = None
+    script_name: str | None = None
+    script_version: int | None = None
     payload: dict
     concurrency_policy: ScheduleConcurrencyPolicy
     misfire_policy: ScheduleMisfirePolicy

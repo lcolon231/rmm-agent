@@ -22,9 +22,10 @@ os.environ.setdefault("SECRET_KEY", "test-secret")
 os.environ.setdefault("COMMAND_SIGNING_KEY_PATH", "command_signing_key.pem")
 
 import httpx  # noqa: E402
-from sqlalchemy import event, select  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
 from app.main import app
+from tests._query_count import statements_for_get  # noqa: E402
 from tests._tenancy import grant_all_memberships  # noqa: E402
 from app.core.database import Base, engine, AsyncSessionLocal  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
@@ -196,31 +197,16 @@ async def test_run_names_the_library_script_version_it_came_from(client):
     assert items[adhoc["id"]]["script_version"] is None
 
 
-async def _statements_to_list_task_runs(c) -> int:
-    count = 0
-
-    def _count(*_args):
-        nonlocal count
-        count += 1
-
-    event.listen(engine.sync_engine, "before_cursor_execute", _count)
-    try:
-        assert (await c.get("/task-runs")).status_code == 200
-    finally:
-        event.remove(engine.sync_engine, "before_cursor_execute", _count)
-    return count
-
-
 @pytest.mark.asyncio
 async def test_naming_scripts_costs_the_same_queries_however_many_runs_are_listed(client):
     agent_id = await _enroll(client)
     _script_id, (first, *others) = await _seed_script_versions("Patch check", 4)
     await _dispatch(client, agent_id, "echo first", script_version_id=first)
-    one_run = await _statements_to_list_task_runs(client)
+    one_run = await statements_for_get(client, "/task-runs")
 
     for version_id in others:
         await _dispatch(client, agent_id, "echo more", script_version_id=version_id)
-    four_runs = await _statements_to_list_task_runs(client)
+    four_runs = await statements_for_get(client, "/task-runs")
 
     assert four_runs == one_run
 

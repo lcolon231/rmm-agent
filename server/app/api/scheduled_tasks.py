@@ -2,6 +2,7 @@
 """FastAPI endpoints for recurring task scheduling (issue #49)."""
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any
 
@@ -15,6 +16,7 @@ from app.core import community_packages as community_trust
 from app.core.clientip import client_ip
 from app.core.database import get_db
 from app.core.scheduler import compute_next_run, dispatch_scheduled_tasks_once
+from app.core.script_identity import resolve_script_identities
 from app.core.tenant_scope import assert_agent_visible, assert_client_action
 from app.models.models import (
     Agent,
@@ -46,6 +48,25 @@ router = APIRouter(
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+async def _tasks_out(db: AsyncSession, tasks: list[ScheduledTask]) -> list[ScheduledTaskOut]:
+    """Schedules with their pinned script version named, in one query for all.
+
+    Script names are library-wide and readonly-visible already, so naming them
+    here needs no tenant filter of its own.
+    """
+    scripts = await resolve_script_identities(db, (task.script_version_id for task in tasks))
+    out = []
+    for task in tasks:
+        item = ScheduledTaskOut.model_validate(task)
+        script = scripts.get(task.script_version_id)
+        out.append(item.model_copy(update=asdict(script)) if script is not None else item)
+    return out
+
+
+async def _task_out(db: AsyncSession, task: ScheduledTask) -> ScheduledTaskOut:
+    return (await _tasks_out(db, [task]))[0]
 
 
 def _request_evidence(request: Request, operator: Operator) -> dict[str, Any]:
@@ -88,7 +109,7 @@ async def list_scheduled_tasks(
     )
     items = result.scalars().all()
     return ScheduledTaskListOut(
-        items=[ScheduledTaskOut.model_validate(item) for item in items],
+        items=await _tasks_out(db, list(items)),
         total=total,
         page=page,
         page_size=page_size,
@@ -223,7 +244,7 @@ async def create_scheduled_task(
     )
     await db.commit()
     await db.refresh(task)
-    return ScheduledTaskOut.model_validate(task)
+    return await _task_out(db, task)
 
 
 @router.get("/{task_id}", response_model=ScheduledTaskOut)
@@ -239,7 +260,7 @@ async def get_scheduled_task(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Scheduled task {task_id} not found",
         )
-    return ScheduledTaskOut.model_validate(task)
+    return await _task_out(db, task)
 
 
 @router.put(
@@ -310,7 +331,7 @@ async def update_scheduled_task(
     )
     await db.commit()
     await db.refresh(task)
-    return ScheduledTaskOut.model_validate(task)
+    return await _task_out(db, task)
 
 
 @router.delete(
@@ -390,7 +411,7 @@ async def toggle_scheduled_task(
     )
     await db.commit()
     await db.refresh(task)
-    return ScheduledTaskOut.model_validate(task)
+    return await _task_out(db, task)
 
 
 @router.post(

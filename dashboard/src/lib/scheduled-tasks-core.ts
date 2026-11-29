@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { scriptIdentityFromRecord, type ScriptIdentity } from "./script-library-core.ts";
+
 export type ScheduledTaskTargetType = "agent" | "site";
 export type ScheduledConcurrencyPolicy = "skip" | "queue" | "allow";
 export type ScheduledMisfirePolicy = "run_once" | "skip";
@@ -25,7 +27,7 @@ export type ScheduledTaskItem = {
   created_by_email: string | null;
   created_at: string;
   updated_at: string;
-};
+} & ScriptIdentity;
 
 export type ScheduledTaskListData = {
   items: ScheduledTaskItem[];
@@ -79,6 +81,7 @@ export function scheduledTaskFromUnknown(value: unknown): ScheduledTaskItem | nu
     timezone: record.timezone,
     kind: record.kind,
     script_version_id: typeof record.script_version_id === "string" ? record.script_version_id : null,
+    ...scriptIdentityFromRecord(record),
     payload: typeof record.payload === "object" && record.payload !== null ? (record.payload as Record<string, unknown>) : {},
     concurrency_policy: (record.concurrency_policy === "queue" || record.concurrency_policy === "allow" ? record.concurrency_policy : "skip") as ScheduledConcurrencyPolicy,
     misfire_policy: (record.misfire_policy === "skip" ? "skip" : "run_once") as ScheduledMisfirePolicy,

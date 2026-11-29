@@ -229,6 +229,46 @@ export function scriptListFromUnknown(value: unknown): ScriptList | null {
   return { items: items as ScriptItem[], page, page_size: pageSize, total };
 }
 
+/** The library script a pinned version belongs to, as the server resolved it
+ * for a run or schedule. All three are null together when it could not. */
+export type ScriptIdentity = {
+  script_id: string | null;
+  script_name: string | null;
+  script_version: number | null;
+};
+
+const NO_SCRIPT_IDENTITY: ScriptIdentity = { script_id: null, script_name: null, script_version: null };
+
+function isFilledString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+/** Version numbers start at 1 (unlike `positiveInteger`, which admits 0). */
+function isVersionNumber(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 1;
+}
+
+/** Display-only, so a malformed identity drops to null instead of rejecting the record. */
+export function scriptIdentityFromRecord(value: Record<string, unknown>): ScriptIdentity {
+  const { script_id, script_name, script_version } = value;
+  if (!isFilledString(script_id) || !isFilledString(script_name) || !isVersionNumber(script_version)) {
+    return NO_SCRIPT_IDENTITY;
+  }
+  return { script_id, script_name, script_version };
+}
+
+/** "Name · vN": how a specific script version is named across the dashboard. */
+export function scriptVersionLabel(name: string, version: number): string {
+  return `${name} · v${version}`;
+}
+
+/** The label for a server-resolved identity, or null when it is unknown. */
+export function scriptIdentityLabel(identity: ScriptIdentity): string | null {
+  return identity.script_name && identity.script_version !== null
+    ? scriptVersionLabel(identity.script_name, identity.script_version)
+    : null;
+}
+
 export function scriptState(script: ScriptItem): "deprecated" | "draft" | ScriptReviewState {
   if (script.deprecated_at) return "deprecated";
   return script.latest.review?.state ?? "draft";
