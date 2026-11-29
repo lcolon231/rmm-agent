@@ -1334,6 +1334,52 @@ def test_orm_metadata_matches_alembic_head_indexes(database_pair: tuple[str, str
     assert drift == {}
 
 
+@pytest.mark.postgres
+def test_every_model_column_binds_against_the_migrated_postgresql_schema(pg_database_url: str):
+    """Writes bind each value with the model's column type; asyncpg casts it.
+
+    SQLite ignores those casts, so a model whose column type disagrees with
+    what the migration built passes every SQLite test and fails on PostgreSQL.
+    scheduled_tasks did: the model cast to ``scheduletargettype``, a type no
+    migration created, and every schedule creation in production was a 500.
+    Comparing each column with a NULL bound by its model type makes PostgreSQL
+    resolve the same cast and operator a write would, with no rows needed.
+    """
+    import app.models.models  # noqa: F401  (registers every table)
+    from sqlalchemy import JSON, bindparam, select
+    from sqlalchemy.exc import DBAPIError
+
+    from app.core.database import Base
+
+    command.upgrade(migration_config(pg_database_url), "head")
+
+    async def probe() -> list[str]:
+        failures: list[str] = []
+        engine = create_async_engine(pg_database_url)
+        try:
+            async with engine.connect() as connection, connection.begin():
+                for table in Base.metadata.sorted_tables:
+                    for column in table.columns:
+                        # PostgreSQL ``json`` has no equality operator to probe with.
+                        if isinstance(column.type, JSON):
+                            continue
+                        statement = select(column).where(
+                            column == bindparam("value", None, type_=column.type)
+                        ).limit(0)
+                        # A failed statement aborts the transaction; the
+                        # savepoint keeps the remaining probes running.
+                        try:
+                            async with connection.begin_nested():
+                                await connection.execute(statement)
+                        except DBAPIError as exc:
+                            failures.append(f"{table.name}.{column.name}: {str(exc.orig).splitlines()[-1]}")
+        finally:
+            await engine.dispose()
+        return failures
+
+    assert asyncio.run(probe()) == []
+
+
 def test_public_api_token_migration_is_additive_and_forward_only(tmp_path: Path):
     """0051 (issue #72): API token and idempotency tables, nothing else."""
     path = tmp_path / "public-api-migration.db"
