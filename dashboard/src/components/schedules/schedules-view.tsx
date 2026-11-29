@@ -9,7 +9,7 @@ import { useState } from "react";
 import { scheduleLastResult } from "@/lib/automation-presentation-core";
 import type { OperatorRole } from "@/lib/script-library-core";
 import { cronToWords, NO_SCHEDULE_SOURCES, scheduleDisplayNames, type ScheduleSources } from "@/lib/schedule-form-core";
-import { formatScheduleDateTime, type ScheduledTaskItem, type ScheduledTaskListData } from "@/lib/scheduled-tasks-core";
+import { formatScheduleDateTime, formatScheduleShort, type ScheduledTaskItem, type ScheduledTaskListData } from "@/lib/scheduled-tasks-core";
 
 import { PageHeader, PageStack } from "../shell/page-header";
 import { DefinitionList, Drawer } from "../ui/drawer";
@@ -119,8 +119,20 @@ export function SchedulesView({ schedules, role, sources = NO_SCHEDULE_SOURCES }
       cell: (task) => <PrimaryCell title={<span className="font-normal">{kindLabel(task.kind)}</span>}
         sub={task.script_version_id ? (names.script(task.script_version_id) ?? <span className={rawId}>{task.script_version_id}</span>) : undefined} />,
     },
-    { key: "target", header: "Applies to", cell: (task) => <PrimaryCell title={names.target(task.target_type, task.target_id) ?? appliesTo(task)} sub={<span className={rawId}>{task.target_id}</span>} /> },
-    { key: "next", header: "Next run", cell: (task) => (task.enabled ? formatScheduleDateTime(task.next_run_at) : <span className="text-(--muted)">Not while paused</span>) },
+    {
+      key: "target",
+      header: "Applies to",
+      cell: (task) => {
+        const name = names.target(task.target_type, task.target_id);
+        // A resolved name keeps the raw ID on hover; an unresolved one has nothing else to identify it by.
+        return name ? (
+          <PrimaryCell title={<span title={task.target_id}>{name}</span>} sub={appliesTo(task)} />
+        ) : (
+          <PrimaryCell title={appliesTo(task)} sub={<span className={rawId}>{task.target_id}</span>} />
+        );
+      },
+    },
+    { key: "next", header: "Next run", cell: (task) => (task.enabled ? <time dateTime={task.next_run_at ?? undefined} title={formatScheduleDateTime(task.next_run_at)} className="whitespace-nowrap">{formatScheduleShort(task.next_run_at)}</time> : <span className="text-(--muted)">Not while paused</span>) },
     {
       key: "last",
       header: "Last run",
@@ -157,7 +169,7 @@ export function SchedulesView({ schedules, role, sources = NO_SCHEDULE_SOURCES }
       />
       <StatRow>
         <StatTile icon={Clock} tone="ok" label="Active" value={schedules ? active.length : "—"} sub={scope ?? (schedules ? `${items.length - active.length} paused` : undefined)} />
-        <StatTile icon={CalendarClock} tone="info" label="Next run" value={next ? formatScheduleDateTime(next.next_run_at) : "—"} sub={next ? next.name : schedules ? "No active schedules" : undefined} />
+        <StatTile icon={CalendarClock} tone="info" label="Next run" value={next ? <time dateTime={next.next_run_at ?? undefined} title={formatScheduleDateTime(next.next_run_at)}>{formatScheduleShort(next.next_run_at)}</time> : "—"} sub={next ? next.name : schedules ? "No active schedules" : undefined} />
         <StatTile icon={CircleAlert} tone={attention.length ? "warn" : "info"} label="Not sent last run" value={schedules ? attention.length : "—"} sub={scope ?? "Skipped or refused"} />
         <StatTile icon={Pause} tone="off" label="Paused" value={schedules ? items.length - active.length : "—"} sub={scope ?? "Will not run until resumed"} />
       </StatRow>

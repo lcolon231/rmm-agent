@@ -5,6 +5,7 @@ import test from "node:test";
 
 import {
   formatScheduleDateTime,
+  formatScheduleShort,
   scheduledTaskFromUnknown,
   scheduledTaskListFromUnknown,
 } from "../src/lib/scheduled-tasks-core.ts";
@@ -68,4 +69,13 @@ test("formatScheduleDateTime handles valid and invalid dates", () => {
   assert.equal(formatScheduleDateTime(null, "N/A"), "N/A");
   assert.equal(formatScheduleDateTime("invalid-date", "Fallback"), "Fallback");
   assert.match(formatScheduleDateTime("2026-08-08T12:00:00Z"), /Aug 8, 2026/);
+});
+
+test("formatScheduleShort drops seconds, zone, and the current year", () => {
+  const now = new Date("2026-08-01T12:00:00Z");
+  assert.equal(formatScheduleShort(null, "N/A", now), "N/A");
+  assert.equal(formatScheduleShort("invalid-date", "Fallback", now), "Fallback");
+  const sameYear = formatScheduleShort("2026-08-08T12:00:00Z", "Never", now);
+  assert.match(sameYear, /^Aug \d+, \d+:\d{2}\s[AP]M$/);
+  assert.match(formatScheduleShort("2027-08-08T12:00:00Z", "Never", now), /2027/);
 });

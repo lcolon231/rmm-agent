@@ -23,7 +23,7 @@ export function StatTile({ icon: Icon, label, value, sub, tone = "info" }: StatT
       <span className={cx("flex size-10 shrink-0 items-center justify-center rounded-lg", surface, text)}>
         <Icon size={18} aria-hidden="true" />
       </span>
-      <dl className="m-0 grid min-w-0 gap-0.5">
+      <dl className="m-0 grid min-w-0 content-start gap-0.5">
         <dt className="text-[13px] text-(--muted)">{label}</dt>
         <dd className="m-0 text-2xl leading-[1.3] font-semibold text-(--ink)">{value}</dd>
         {sub ? <dd className="m-0 text-xs text-(--muted)">{sub}</dd> : null}
