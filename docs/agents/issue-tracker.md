@@ -19,7 +19,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 Run this before the first edit for issue `<n>`; it is how parallel sessions see each other.
 
 1. **Look for prior work**: `gh issue develop --list <n>`, `git branch -a --list "<n>-*" "*issue-<n>*"`, and `gh pr list --state all --search "<n> in:title"`.
-   - A branch with commits beyond `main` (`git log --oneline origin/main..<branch>`) or any PR is prior work: stop and report it to the user.
+   - A branch with commits beyond `main` (`git log --oneline origin/main..<branch>`; always compare against `origin/main` after `git fetch`, since local `main` is usually stale) or any PR is prior work: stop and report it to the user.
    - A linked branch with no commits beyond `main` is an empty claim: reuse it (`git switch -c <branch> origin/main`, then set its upstream).
 2. **Claim**: `gh issue edit <n> --add-assignee @me`, then `gh issue develop <n> --base main --checkout` when no linked branch exists. The issue page now shows the branch.
 3. **Work and commit on that branch**, and push it early so the claim carries the work.
