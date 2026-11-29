@@ -52,6 +52,24 @@ export function formatScheduleDateTime(
   }).format(parsed);
 }
 
+/** Compact form for stat tiles: "Nov 29, 4:00 AM". The year shows only when it differs from `now`'s. */
+export function formatScheduleShort(
+  value: string | null | undefined,
+  fallback = "Never",
+  now: Date = new Date(),
+): string {
+  if (!value) return fallback;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(parsed.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(parsed);
+}
+
 export function scheduledTaskFromUnknown(value: unknown): ScheduledTaskItem | null {
   if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
