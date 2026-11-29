@@ -2190,10 +2190,13 @@ class ScheduledTask(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Migration 0026 made the enum columns VARCHAR, so they must not bind as
+    # Postgres enum types: those types do not exist and every insert failed.
     target_type: Mapped[ScheduleTargetType] = mapped_column(
         Enum(
             ScheduleTargetType,
             values_callable=lambda enum_type: [item.value for item in enum_type],
+            native_enum=False,
         ),
         nullable=False,
     )
@@ -2204,6 +2207,7 @@ class ScheduledTask(Base):
         Enum(
             CommandKind,
             values_callable=lambda enum_type: [item.value for item in enum_type],
+            native_enum=False,
         ),
         nullable=False,
     )
@@ -2215,6 +2219,7 @@ class ScheduledTask(Base):
         Enum(
             ScheduleConcurrencyPolicy,
             values_callable=lambda enum_type: [item.value for item in enum_type],
+            native_enum=False,
         ),
         nullable=False,
         default=ScheduleConcurrencyPolicy.skip,
@@ -2223,6 +2228,7 @@ class ScheduledTask(Base):
         Enum(
             ScheduleMisfirePolicy,
             values_callable=lambda enum_type: [item.value for item in enum_type],
+            native_enum=False,
         ),
         nullable=False,
         default=ScheduleMisfirePolicy.run_once,
