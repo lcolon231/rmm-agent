@@ -22,7 +22,7 @@ os.environ.setdefault("SECRET_KEY", "test-secret")
 os.environ.setdefault("COMMAND_SIGNING_KEY_PATH", "command_signing_key.pem")
 
 import httpx  # noqa: E402
-from sqlalchemy import select  # noqa: E402
+from sqlalchemy import event, select  # noqa: E402
 
 from app.main import app
 from tests._tenancy import grant_all_memberships  # noqa: E402
@@ -30,14 +30,18 @@ from app.core.database import Base, engine, AsyncSessionLocal  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.core.command_envelope import COMMAND_ENVELOPE_V2  # noqa: E402
 from app.models.models import (  # noqa: E402
+    Agent,
+    ClientRole,
     Command,
     Operator,
+    OperatorClientMembership,
     OperatorRole,
     ScriptExecutionScope,
     ScriptLanguage,
     ScriptLibraryItem,
     ScriptParameterValueSet,
     ScriptVersion,
+    Site,
 )
 
 
@@ -141,6 +145,124 @@ async def _seed_script_version(value_set: bool = True) -> tuple[str, str | None]
         version_id = version.id
         await db.commit()
     return version_id, value_set_id
+
+
+async def _seed_script_versions(name: str, count: int) -> tuple[str, list[str]]:
+    """One library script with versions 1..count; returns (script id, version ids in order)."""
+    async with AsyncSessionLocal() as db:
+        item = ScriptLibraryItem(
+            name=name,
+            normalized_name=f"{name.lower()}-{uuid4().hex}",
+            latest_version=count,
+            created_by="runs@nodelink.test",
+        )
+        db.add(item)
+        await db.flush()
+        ids = []
+        for number in range(1, count + 1):
+            content = f"Write-Output 'v{number}'"
+            version = ScriptVersion(
+                script_id=item.id,
+                version=number,
+                language=ScriptLanguage.powershell,
+                content=content,
+                content_sha256=hashlib.sha256(content.encode()).hexdigest(),
+                content_bytes=len(content.encode()),
+                supported_platforms=["windows"],
+                created_by="runs@nodelink.test",
+            )
+            db.add(version)
+            await db.flush()
+            ids.append(version.id)
+        script_id = item.id
+        await db.commit()
+    return script_id, ids
+
+
+@pytest.mark.asyncio
+async def test_run_names_the_library_script_version_it_came_from(client):
+    agent_id = await _enroll(client)
+    script_id, (v1, _v2) = await _seed_script_versions("Disk cleanup", 2)
+    from_v1 = await _dispatch(client, agent_id, "echo v1", script_version_id=v1)
+    adhoc = await _dispatch(client, agent_id, "echo adhoc")
+
+    items = {i["id"]: i for i in (await client.get("/task-runs")).json()["items"]}
+    # Pinned to v1 even though the script has since moved on to v2.
+    assert items[from_v1["id"]]["script_id"] == script_id
+    assert items[from_v1["id"]]["script_name"] == "Disk cleanup"
+    assert items[from_v1["id"]]["script_version"] == 1
+    assert items[adhoc["id"]]["script_id"] is None
+    assert items[adhoc["id"]]["script_name"] is None
+    assert items[adhoc["id"]]["script_version"] is None
+
+
+async def _statements_to_list_task_runs(c) -> int:
+    count = 0
+
+    def _count(*_args):
+        nonlocal count
+        count += 1
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _count)
+    try:
+        assert (await c.get("/task-runs")).status_code == 200
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _count)
+    return count
+
+
+@pytest.mark.asyncio
+async def test_naming_scripts_costs_the_same_queries_however_many_runs_are_listed(client):
+    agent_id = await _enroll(client)
+    _script_id, (first, *others) = await _seed_script_versions("Patch check", 4)
+    await _dispatch(client, agent_id, "echo first", script_version_id=first)
+    one_run = await _statements_to_list_task_runs(client)
+
+    for version_id in others:
+        await _dispatch(client, agent_id, "echo more", script_version_id=version_id)
+    four_runs = await _statements_to_list_task_runs(client)
+
+    assert four_runs == one_run
+
+
+@pytest.mark.asyncio
+async def test_readonly_operator_sees_script_names_only_on_runs_in_their_clients(client):
+    mine = await _enroll(client, "PC-MINE")
+    theirs = await _enroll(client, "PC-THEIRS")
+    _script_id, (v1,) = await _seed_script_versions("Rotate logs", 1)
+    run_mine = await _dispatch(client, mine, "echo mine", script_version_id=v1)
+    await _dispatch(client, theirs, "echo theirs", script_version_id=v1)
+
+    async with AsyncSessionLocal() as db:
+        agent = await db.get(Agent, mine)
+        site = await db.get(Site, agent.site_id)
+        reader = Operator(
+            email="reader@nodelink.test",
+            password_hash=hash_password("reader-password"),
+            role=OperatorRole.readonly,
+        )
+        db.add(reader)
+        await db.flush()
+        db.add(
+            OperatorClientMembership(
+                operator_id=reader.id,
+                client_id=site.client_id,
+                role=ClientRole.client_readonly,
+                granted_by="test-seed",
+                reason="test-seed",
+            )
+        )
+        await db.commit()
+    login = await client.post(
+        "/auth/login", json={"email": "reader@nodelink.test", "password": "reader-password"}
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    listed = (await client.get("/task-runs", headers=headers)).json()
+    assert listed["total"] == 1
+    assert [i["id"] for i in listed["items"]] == [run_mine["id"]]
+    assert listed["items"][0]["script_name"] == "Rotate logs"
+    assert listed["items"][0]["script_version"] == 1
 
 
 @pytest.mark.asyncio

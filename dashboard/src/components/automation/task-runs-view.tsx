@@ -51,8 +51,17 @@ function runHref(run: TaskRunItem) {
 }
 
 function origin(run: TaskRunItem) {
-  if (run.script_version_id) return <span className="font-(family-name:--font-data) text-[13px]">Script {run.script_version_id.slice(0, 8)}</span>;
-  return "Not from the library";
+  if (!run.script_version_id) return "Not from the library";
+  // The server names the exact version the run pinned, not the script's latest.
+  if (run.script_name && run.script_version !== null) {
+    return (
+      <span className="grid gap-0.5">
+        <span>{`${run.script_name} · v${run.script_version}`}</span>
+        <span className="font-(family-name:--font-data) text-[12px] break-all text-(--muted)">{run.script_version_id}</span>
+      </span>
+    );
+  }
+  return <span className="font-(family-name:--font-data) text-[13px]">Script {run.script_version_id.slice(0, 8)}</span>;
 }
 
 function FilterForm({ filters, filtered }: { filters: TaskRunFilters; filtered: boolean }) {

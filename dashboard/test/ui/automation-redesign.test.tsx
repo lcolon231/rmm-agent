@@ -10,6 +10,7 @@ import { SchedulesView } from "@/components/schedules/schedules-view";
 import { CommunityRepositoryView } from "@/components/community-repository-view";
 import { TaskRunsView } from "@/components/automation/task-runs-view";
 import { scheduledTaskFromUnknown } from "@/lib/scheduled-tasks-core";
+import { taskRunItemFromUnknown } from "@/lib/task-runs-core";
 import type { ScriptItem } from "@/lib/script-library-core";
 import type { ScheduleSources } from "@/lib/schedule-form-core";
 
@@ -49,6 +50,32 @@ test("schedule deletion requires a reason and readonly schedules have no mutatio
   fireEvent.click(screen.getByRole("row", { name: "Preview Daily" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   assert.equal((within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete schedule" }) as HTMLButtonElement).disabled, true);
+});
+
+test("task runs name the library script version they came from, with the raw ID beneath or as the fallback", () => {
+  const run = (id: string, hostname: string, extra: Record<string, unknown>) => taskRunItemFromUnknown({
+    id, agent_id: `agent-${id}`, hostname, kind: "shell", status: "succeeded", envelope_version: "command-v3",
+    schema_version: 3, signing_key_id: null, exit_code: 0, stdout_truncated: false, stderr_truncated: false,
+    created_at: "2026-11-01T00:00:00Z", issued_at: null, dispatched_at: null, agent_completed_at: null,
+    completed_at: null, expires_at: null, actor_email: null, actor_operator_id: null, script_version_id: null,
+    script_parameter_value_set_id: null, dispatch_audit_event_id: null, planned_at: null, attempt: 1,
+    parent_command_id: null, ...extra,
+  })!;
+  const named = run("run-named", "PC-NAMED", { script_version_id: "sv-disk-v1", script_id: "s-disk", script_name: "Disk cleanup", script_version: 1 });
+  const unnamed = run("run-unnamed", "PC-UNNAMED", { script_version_id: "sv-gone-123456789" });
+  const adhoc = run("run-adhoc", "PC-ADHOC", {});
+  visit(<TaskRunsView history={{ items: [named, unnamed, adhoc], total: 3, page: 1, page_size: 25 }} filters={{}} filtered={false} pageSize={25} pageCount={1} />);
+
+  const namedRow = within(screen.getByRole("row", { name: "Preview Shell on PC-NAMED" }));
+  assert.ok(namedRow.getByText("Disk cleanup · v1"));
+  assert.ok(namedRow.getByText("sv-disk-v1"));
+  assert.ok(within(screen.getByRole("row", { name: "Preview Shell on PC-UNNAMED" })).getByText("Script sv-gone-"));
+  assert.ok(within(screen.getByRole("row", { name: "Preview Shell on PC-ADHOC" })).getByText("Not from the library"));
+
+  fireEvent.click(screen.getByRole("row", { name: "Preview Shell on PC-NAMED" }));
+  const drawer = within(screen.getByRole("dialog"));
+  assert.ok(drawer.getByText("Disk cleanup · v1"));
+  assert.ok(drawer.getByText("sv-disk-v1"));
 });
 
 test("unavailable community and task records are errors, not empty or successful counts", () => {

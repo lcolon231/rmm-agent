@@ -1412,6 +1412,11 @@ class TaskRunItemOut(CommandHistoryItemOut):
     actor_email: str | None = None
     actor_operator_id: str | None = None
     script_version_id: str | None = None
+    # The library script that version belongs to, resolved for display (#366).
+    # Null when there is no version or it can no longer be found.
+    script_id: str | None = None
+    script_name: str | None = None
+    script_version: int | None = None
     script_parameter_value_set_id: str | None = None
     dispatch_audit_event_id: str | None = None
     planned_at: datetime | None = None

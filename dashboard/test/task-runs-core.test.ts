@@ -56,6 +56,33 @@ test("taskRunItemFromUnknown accepts a well-formed run and preserves provenance"
   assert.equal(run.attempt, 1);
 });
 
+test("taskRunItemFromUnknown reads the library script a run came from", () => {
+  const run = taskRunItemFromUnknown(validRun({
+    script_version_id: "sv-1", script_id: "s-disk", script_name: "Disk cleanup", script_version: 1,
+  }));
+  assert.ok(run);
+  assert.equal(run.script_id, "s-disk");
+  assert.equal(run.script_name, "Disk cleanup");
+  assert.equal(run.script_version, 1);
+});
+
+test("a missing or malformed script identity leaves the run but drops the whole identity", () => {
+  for (const identity of [
+    {},
+    { script_id: "s-disk", script_name: "Disk cleanup", script_version: "1" },
+    { script_id: "s-disk", script_name: 4, script_version: 1 },
+    { script_id: "s-disk", script_name: "Disk cleanup", script_version: 0 },
+    { script_id: "s-disk", script_name: "Disk cleanup" },
+  ]) {
+    const run = taskRunItemFromUnknown(validRun({ script_version_id: "sv-1", ...identity }));
+    assert.ok(run, JSON.stringify(identity));
+    assert.equal(run.script_version_id, "sv-1");
+    assert.equal(run.script_id, null);
+    assert.equal(run.script_name, null);
+    assert.equal(run.script_version, null);
+  }
+});
+
 test("taskRunItemFromUnknown rejects drift and bad types", () => {
   assert.equal(taskRunItemFromUnknown(null), null);
   assert.equal(taskRunItemFromUnknown(validRun({ id: 5 })), null);
