@@ -236,6 +236,11 @@ detail or operational logs. Library roles do not grant the separate
 default-deny execution scope. Remaining risks are privileged database-owner
 tampering before external audit anchoring and a malicious approved script;
 review is accountable evidence, not sandboxing or semantic safety analysis.
+A scheduled task that cites a library version must carry that version's exact
+bytes when it is created and whenever its payload changes, and the change is
+audited as payload digests only (issue #383). Not yet closed (issue #382):
+schedules stored before that check, and re-checking runnability when a
+schedule fires and when a command is delivered.
 See [`SCRIPT-LIBRARY.md`](SCRIPT-LIBRARY.md).
 
 **Community package trust boundary (#74).** Third-party publishers are a new
