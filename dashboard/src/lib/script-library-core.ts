@@ -7,6 +7,9 @@ export type ScriptPlatform = "windows" | "linux" | "macos";
 export type ScriptParameterKind = "string" | "number" | "boolean" | "choice" | "secret";
 export type ScriptParameterValue = string | number | boolean;
 
+/** Review and retirement reasons, counted after trimming; matches the server's ReviewReason. */
+export const SCRIPT_REASON_MAX_LENGTH = 500;
+
 export type ScriptParameter = {
   key: string;
   label: string;

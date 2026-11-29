@@ -22,6 +22,8 @@ type ConfirmDialogProps = {
   confirmLabel: string;
   busy?: boolean;
   error?: string;
+  /** The API's reason limit, counted on trimmed text. Shows a count and refuses longer reasons. */
+  maxLength?: number;
 };
 
 /**
@@ -34,17 +36,20 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
   return <ConfirmDialogPanel {...props} />;
 }
 
-function ConfirmDialogPanel({ onCancel, onConfirm, title, consequence, confirmLabel, busy = false, error }: ConfirmDialogProps) {
+function ConfirmDialogPanel({ onCancel, onConfirm, title, consequence, confirmLabel, busy = false, error, maxLength }: ConfirmDialogProps) {
   const [reason, setReason] = useState("");
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const panelRef = useModal(true, busy ? () => {} : onCancel, reasonRef);
   const titleId = useId();
   const bodyId = useId();
   const trimmed = reason.trim();
+  // No native maxlength: it would silently cut a pasted reason short.
+  const over = maxLength === undefined ? 0 : Math.max(0, trimmed.length - maxLength);
+  const blocked = !trimmed || over > 0;
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!trimmed || busy) return;
+    if (blocked || busy) return;
     void onConfirm(trimmed);
   }
 
@@ -79,14 +84,15 @@ function ConfirmDialogPanel({ onCancel, onConfirm, title, consequence, confirmLa
               onChange={(event) => setReason(event.target.value)}
               required
               disabled={busy}
-              error={error}
+              hint={maxLength === undefined || over > 0 ? undefined : `${trimmed.length} / ${maxLength} characters`}
+              error={over > 0 ? `${over} characters over the ${maxLength}-character limit.` : error}
             />
           </div>
           <footer className="flex flex-wrap justify-end gap-2 border-t border-(--line) px-6 py-4">
             <Button onClick={onCancel} disabled={busy}>
               Cancel
             </Button>
-            <Button type="submit" variant="danger" disabled={!trimmed || busy} aria-busy={busy || undefined}>
+            <Button type="submit" variant="danger" disabled={blocked || busy} aria-busy={busy || undefined}>
               {confirmLabel}
             </Button>
           </footer>

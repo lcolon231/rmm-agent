@@ -9,7 +9,7 @@ import { scriptBadge } from "@/lib/automation-presentation-core";
 import { draftsFromParameters, parameterPayload, ScriptParameterEditor } from "@/components/script-parameter-editor";
 import { languageLabel, platformsLabel } from "@/components/script-library-view";
 import {
-  formatScriptTimestamp, scriptParameterValueSetFromUnknown, scriptState,
+  formatScriptTimestamp, SCRIPT_REASON_MAX_LENGTH, scriptParameterValueSetFromUnknown, scriptState,
   type OperatorRole, type ScriptItem, type ScriptParameter, type ScriptParameterValueSet,
 } from "@/lib/script-library-core";
 
@@ -345,6 +345,7 @@ export function ScriptDetailView({ initialScript, latestContent, role, tab = "so
         confirmLabel="Approve version"
         busy={busy}
         error={dialogError || undefined}
+        maxLength={SCRIPT_REASON_MAX_LENGTH}
       />
       <ConfirmDialog
         open={dialog === "rejected"}
@@ -355,6 +356,7 @@ export function ScriptDetailView({ initialScript, latestContent, role, tab = "so
         confirmLabel="Reject version"
         busy={busy}
         error={dialogError || undefined}
+        maxLength={SCRIPT_REASON_MAX_LENGTH}
       />
       <ConfirmDialog
         open={dialog === "deprecate"}
@@ -365,6 +367,7 @@ export function ScriptDetailView({ initialScript, latestContent, role, tab = "so
         confirmLabel="Retire script"
         busy={busy}
         error={dialogError || undefined}
+        maxLength={SCRIPT_REASON_MAX_LENGTH}
       />
     </PageStack>
   );

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scriptItemFromUnknown, scriptListFromUnknown, scriptParameterValueSetFromUnknown, scriptState } from "../src/lib/script-library-core.ts";
+import { SCRIPT_REASON_MAX_LENGTH, scriptItemFromUnknown, scriptListFromUnknown, scriptParameterValueSetFromUnknown, scriptState } from "../src/lib/script-library-core.ts";
 import { handleScriptCreate, handleScriptDeprecate, handleScriptParameterValues, handleScriptReview, handleScriptVersionCreate } from "../src/lib/script-library-route-core.ts";
 
 const version = { id: "version-1", version: 1, language: "powershell", content_sha256: "a".repeat(64), content_bytes: 11,
@@ -107,6 +107,22 @@ test("review and terminal deprecation require admins and bounded evidence", asyn
   assert.equal((await handleScriptReview(request("/review", { state: "approved", reason: "Reviewed safely" }), "script-1", 1, { getSession: session("operator"), review: reviewer })).status, 403);
   assert.equal((await handleScriptReview(request("/review", { state: "future", reason: "Reviewed safely" }), "script-1", 1, { getSession: session("admin"), review: reviewer })).status, 400);
   assert.equal((await handleScriptDeprecate(request("/deprecate", { expected_record_version: 1, request_id: "request-1234", reason: "Superseded" }), "script-1", { getSession: session("admin"), deprecate: async () => script })).status, 200);
+});
+
+test("an over-long reason is refused by name, not as a missing one", async () => {
+  let reached = false;
+  const guard = async () => { reached = true; return script; };
+  const long = "x".repeat(SCRIPT_REASON_MAX_LENGTH + 1);
+  for (const response of [
+    await handleScriptReview(request("/review", { state: "approved", reason: long }), "script-1", 1, { getSession: session("admin"), review: guard }),
+    await handleScriptDeprecate(request("/deprecate", { expected_record_version: 1, request_id: "request-1234", reason: long }), "script-1", { getSession: session("admin"), deprecate: guard }),
+  ]) {
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "Keep the reason to 500 characters or fewer." });
+  }
+  assert.equal(reached, false);
+  const padded = `  ${"x".repeat(SCRIPT_REASON_MAX_LENGTH)}  `;
+  assert.equal((await handleScriptReview(request("/review", { state: "approved", reason: padded }), "script-1", 1, { getSession: session("admin"), review: guard })).status, 200, "the limit counts trimmed text, as the server does");
 });
 
 // --------------------------------------------------------------------------- //
