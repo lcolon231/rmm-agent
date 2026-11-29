@@ -56,6 +56,11 @@ def _now() -> datetime:
 
 # By-id routes resolve their task through ``TenantAccess.scheduled_task``, so a
 # task in a client the operator cannot see is the same 404 as a missing one.
+def _not_found(task_id: str) -> str:
+    """The one 404 detail for a missing or invisible task."""
+    return f"Scheduled task {task_id} not found"
+
+
 _read_task = tenant_access(OperatorRole.readonly)
 _manage_task = tenant_access(OperatorRole.operator, ClientRole.client_operator)
 
@@ -269,7 +274,7 @@ async def get_scheduled_task(
     access: TenantAccess = Depends(_read_task),
 ):
     """Fetch details for a specific scheduled task."""
-    task = await access.scheduled_task(task_id)
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     return ScheduledTaskOut.model_validate(task)
 
 
@@ -282,7 +287,7 @@ async def update_scheduled_task(
     db: AsyncSession = Depends(get_db),
 ):
     """Update a scheduled task configuration."""
-    task = await access.scheduled_task(task_id)
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     operator = access.operator
 
     now = _now()
@@ -344,7 +349,7 @@ async def delete_scheduled_task(
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a scheduled task."""
-    task = await access.scheduled_task(task_id)
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     operator = access.operator
 
     evidence = _request_evidence(request, operator)
@@ -373,7 +378,7 @@ async def toggle_scheduled_task(
     db: AsyncSession = Depends(get_db),
 ):
     """Toggle a scheduled task enabled/disabled state."""
-    task = await access.scheduled_task(task_id)
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     operator = access.operator
 
     now = _now()
@@ -408,7 +413,7 @@ async def run_scheduled_task_now(
     db: AsyncSession = Depends(get_db),
 ):
     """Manually trigger immediate execution of a scheduled task."""
-    task = await access.scheduled_task(task_id)
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     operator = access.operator
 
     now = _now()

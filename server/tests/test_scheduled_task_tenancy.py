@@ -195,8 +195,10 @@ async def test_another_clients_task_is_a_404_like_a_missing_one(tenancy, task_ke
         )
         assert foreign.status_code == 404, (method, url, foreign.text)
         assert missing.status_code == 404, (method, url, missing.text)
-        assert foreign.json() == {"detail": "Scheduled task not found"}
-        assert missing.json() == foreign.json()
+        # The detail echoes only the id the caller sent, so the two bodies
+        # differ by that id alone.
+        assert foreign.json() == {"detail": f"Scheduled task {task_id} not found"}
+        assert missing.json() == {"detail": "Scheduled task no-such-task not found"}
 
     # Each cross-tenant attempt is an abuse signal; a missing task is not.
     denials = await _audit_events("tenant.access_denied")
