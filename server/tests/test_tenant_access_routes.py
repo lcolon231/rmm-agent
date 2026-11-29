@@ -25,8 +25,11 @@ from app.api.tenant_access import is_tenant_access_dependency  # noqa: E402
 from app.main import app  # noqa: E402
 
 # ``endpoint_id`` is an agent id on /endpoints/... routes; the webhook routes
-# that reuse the name are allowlisted below.
-TENANT_ID_PARAMS = {"agent_id", "endpoint_id", "client_id", "site_id", "alert_id"}
+# that reuse the name are allowlisted below. ``task_id`` is a scheduled task,
+# owned by its target's client (issue #385).
+TENANT_ID_PARAMS = {
+    "agent_id", "endpoint_id", "client_id", "site_id", "alert_id", "task_id",
+}
 
 _WEBHOOK_CONFIG = (
     "endpoint_id names a deployment-level webhook endpoint, not a tenant resource"
