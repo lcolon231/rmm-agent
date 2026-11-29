@@ -167,7 +167,7 @@ var win32 = trayAPI{
 	postQuit:      func() { pPostQuitMessage.Call(0) },
 	destroyWindow: func(hwnd windows.Handle) { pDestroyWindow.Call(uintptr(hwnd)) },
 	popupMenu:     popupMenu,
-	requestChat:   chatpipe.Request,
+	requestChat:   func(ctx context.Context) error { return chatpipe.Request(ctx, chatpipe.OpenChat) },
 }
 
 type tray struct {

@@ -5,5 +5,5 @@ package chatpipe
 
 import "context"
 
-func Serve(_ context.Context, _ Handler) error { return ErrUnsupported }
-func Request(_ context.Context) error          { return ErrUnsupported }
+func Serve(_ context.Context, _ Handlers) error { return ErrUnsupported }
+func Request(_ context.Context, _ Kind) error   { return ErrUnsupported }

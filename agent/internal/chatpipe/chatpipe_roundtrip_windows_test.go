@@ -47,11 +47,11 @@ func processSession(t *testing.T) uint32 {
 
 // startServer runs serve until the test ends and fails the test if shutdown
 // does not return promptly.
-func startServer(t *testing.T, name string, handle Handler) {
+func startServer(t *testing.T, name string, handlers Handlers) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, name, userACL(t), handle) }()
+	go func() { done <- serve(ctx, name, userACL(t), handlers) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -108,7 +108,7 @@ func awaitReply(t *testing.T, pipe windows.Handle) (status byte, got bool) {
 // pipe or a previous client still holds the single instance. ErrUnavailable is
 // only returned before the opcode is sent, so a retry can never double-open.
 func requestWithin(name string) error {
-	return retryUnavailable(func(ctx context.Context) error { return request(ctx, name) })
+	return retryUnavailable(func(ctx context.Context) error { return request(ctx, name, OpenChat) })
 }
 
 func retryUnavailable(send func(context.Context) error) error {
@@ -135,10 +135,10 @@ func TestRequestRoundTripReportsHandlerOutcome(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			name := pipeName(t)
 			sessions := make(chan uint32, 1)
-			startServer(t, name, func(_ context.Context, session uint32) error {
+			startServer(t, name, Handlers{OpenChat: func(_ context.Context, session uint32) error {
 				sessions <- session
 				return tt.handler
-			})
+			}})
 			if err := requestWithin(name); err != tt.want {
 				t.Fatalf("request = %v, want %v", err, tt.want)
 			}
@@ -150,10 +150,32 @@ func TestRequestRoundTripReportsHandlerOutcome(t *testing.T) {
 	}
 }
 
+func TestRequestIsRoutedToTheHandlerForItsKind(t *testing.T) {
+	// A second, test-only kind proves dispatch without registering a product one.
+	const otherKind Kind = 7
+	name := pipeName(t)
+	routed := make(chan Kind, 2)
+	startServer(t, name, Handlers{
+		OpenChat:  func(context.Context, uint32) error { routed <- OpenChat; return nil },
+		otherKind: func(context.Context, uint32) error { routed <- otherKind; return errors.New("refused") },
+	})
+	if err := retryUnavailable(func(ctx context.Context) error { return request(ctx, name, otherKind) }); err != ErrRefused {
+		t.Fatalf("other kind = %v, want ErrRefused from its own handler", err)
+	}
+	if got := <-routed; got != otherKind {
+		t.Fatalf("other kind reached %d handler", got)
+	}
+	select {
+	case got := <-routed:
+		t.Fatalf("one request ran a second handler (%d)", got)
+	default:
+	}
+}
+
 func TestRepeatRequestFromSameSessionIsRateLimited(t *testing.T) {
 	name := pipeName(t)
 	var calls atomic.Int32
-	startServer(t, name, func(context.Context, uint32) error { calls.Add(1); return nil })
+	startServer(t, name, Handlers{OpenChat: func(context.Context, uint32) error { calls.Add(1); return nil }})
 	if err := requestWithin(name); err != nil {
 		t.Fatalf("first request = %v", err)
 	}
@@ -168,7 +190,7 @@ func TestRepeatRequestFromSameSessionIsRateLimited(t *testing.T) {
 func TestMalformedRequestsNeverReachHandler(t *testing.T) {
 	name := pipeName(t)
 	var calls atomic.Int32
-	startServer(t, name, func(context.Context, uint32) error { calls.Add(1); return nil })
+	startServer(t, name, Handlers{OpenChat: func(context.Context, uint32) error { calls.Add(1); return nil }})
 	tests := []struct {
 		name    string
 		message []byte // nil: connect and send nothing until the read deadline
@@ -210,13 +232,13 @@ func TestMalformedRequestsNeverReachHandler(t *testing.T) {
 
 func TestOversizedMessageIsRefusedByThePipe(t *testing.T) {
 	name := pipeName(t)
-	startServer(t, name, func(context.Context, uint32) error { return nil })
+	startServer(t, name, Handlers{OpenChat: func(context.Context, uint32) error { return nil }})
 	pipe := dial(t, name)
 	defer windows.CloseHandle(pipe)
 	// A nonblocking message write larger than the 256-byte inbound buffer
 	// cannot be queued whole, so it never reaches serveClient as a request.
 	var n uint32
-	err := windows.WriteFile(pipe, append([]byte{openRequest}, make([]byte, 4096)...), &n, nil)
+	err := windows.WriteFile(pipe, append([]byte{byte(OpenChat)}, make([]byte, 4096)...), &n, nil)
 	if err == nil && n != 0 {
 		t.Fatalf("oversized message accepted: %d bytes written", n)
 	}
@@ -232,7 +254,7 @@ func TestRequestRefusedWhenServerNeverReplies(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if err := request(ctx, name); err != ErrRefused {
+	if err := request(ctx, name, OpenChat); err != ErrRefused {
 		t.Fatalf("request = %v, want ErrRefused", err)
 	}
 	if time.Since(start) > 3*time.Second {
@@ -274,8 +296,8 @@ func TestPublicServeAndRequestUseServiceName(t *testing.T) {
 	}
 	windows.CloseHandle(probe)
 	opened := make(chan struct{}, 1)
-	startServer(t, Name, func(context.Context, uint32) error { opened <- struct{}{}; return nil })
-	if err := retryUnavailable(Request); err != nil {
+	startServer(t, Name, Handlers{OpenChat: func(context.Context, uint32) error { opened <- struct{}{}; return nil }})
+	if err := retryUnavailable(func(ctx context.Context) error { return Request(ctx, OpenChat) }); err != nil {
 		t.Fatalf("Request = %v", err)
 	}
 	<-opened
