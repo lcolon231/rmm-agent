@@ -52,7 +52,7 @@ test("schedule deletion requires a reason and readonly schedules have no mutatio
   assert.equal((within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete schedule" }) as HTMLButtonElement).disabled, true);
 });
 
-test("task runs name the library script version they came from, with the raw ID beneath or as the fallback", () => {
+test("task runs name the library script version they came from, with the raw ID beneath or alone as the fallback", () => {
   const run = (id: string, hostname: string, extra: Record<string, unknown>) => taskRunItemFromUnknown({
     id, agent_id: `agent-${id}`, hostname, kind: "shell", status: "succeeded", envelope_version: "command-v3",
     schema_version: 3, signing_key_id: null, exit_code: 0, stdout_truncated: false, stderr_truncated: false,
@@ -69,7 +69,7 @@ test("task runs name the library script version they came from, with the raw ID 
   const namedRow = within(screen.getByRole("row", { name: "Preview Shell on PC-NAMED" }));
   assert.ok(namedRow.getByText("Disk cleanup · v1"));
   assert.ok(namedRow.getByText("sv-disk-v1"));
-  assert.ok(within(screen.getByRole("row", { name: "Preview Shell on PC-UNNAMED" })).getByText("Script sv-gone-"));
+  assert.ok(within(screen.getByRole("row", { name: "Preview Shell on PC-UNNAMED" })).getByText("sv-gone-123456789"));
   assert.ok(within(screen.getByRole("row", { name: "Preview Shell on PC-ADHOC" })).getByText("Not from the library"));
 
   fireEvent.click(screen.getByRole("row", { name: "Preview Shell on PC-NAMED" }));
@@ -215,6 +215,20 @@ test("schedules show targets and library scripts by name, with the raw ID beneat
   const fallback = within(screen.getByRole("dialog"));
   assert.ok(fallback.getByText("dev-gone-123456789"));
   assert.ok(fallback.getByText("old-version-id"));
+});
+
+test("a schedule pinned to an older version is named by the server, not by the library's latest", () => {
+  // The library list only knows s-disk's latest (v3); the server names the pinned v1.
+  const pinned = scheduledTaskFromUnknown({ id: "q-old", name: "Old pin", enabled: true, target_type: "site", target_id: "site-hq", cron_expression: "0 0 * * *", timezone: "UTC", kind: "powershell", script_version_id: "s-disk-v1", script_id: "s-disk", script_name: "Disk cleanup", script_version: 1, next_run_at: "2026-12-01T00:00:00Z" })!;
+  visit(<SchedulesView schedules={{ items: [pinned], total: 1, page: 1, page_size: 50 }} role="readonly" sources={sources} />);
+  const row = within(screen.getByRole("row", { name: "Preview Old pin" }));
+  assert.ok(row.getByText("Disk cleanup · v1"));
+  assert.ok(row.getByText("s-disk-v1"));
+
+  fireEvent.click(screen.getByRole("row", { name: "Preview Old pin" }));
+  const drawer = within(screen.getByRole("dialog"));
+  assert.ok(drawer.getByText("Disk cleanup · v1"));
+  assert.ok(drawer.getByText("s-disk-v1"));
 });
 
 test("changing the kind re-filters the library and drops a script that no longer matches", async (t) => {

@@ -26,6 +26,7 @@ from app.core.scheduler import (  # noqa: E402
 from app.core.database import Base, engine, AsyncSessionLocal  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402
+from tests._query_count import statements_for_get  # noqa: E402
 from app.models.models import (  # noqa: E402
     Agent,
     AgentTrustState,
@@ -271,6 +272,120 @@ async def _seed_library_version(*, review: ScriptReviewState | None, deprecated:
             )
         await db.commit()
         return version.id
+
+
+def _version_content(number: int) -> str:
+    return f"Get-Process # v{number}"
+
+
+async def _seed_approved_versions(name: str, count: int) -> tuple[str, list[str]]:
+    """One library script with approved versions 1..count; returns (script id, version ids)."""
+    async with AsyncSessionLocal() as db:
+        item = ScriptLibraryItem(
+            name=name,
+            normalized_name=f"{name.lower()}-{uuid4().hex}",
+            latest_version=count,
+            created_by="sched-admin@nodelink.test",
+        )
+        db.add(item)
+        await db.flush()
+        ids = []
+        for number in range(1, count + 1):
+            content = _version_content(number)
+            version = ScriptVersion(
+                script_id=item.id,
+                version=number,
+                language=ScriptLanguage.powershell,
+                content=content,
+                content_sha256=hashlib.sha256(content.encode()).hexdigest(),
+                content_bytes=len(content.encode()),
+                supported_platforms=["windows"],
+                created_by="sched-admin@nodelink.test",
+            )
+            db.add(version)
+            await db.flush()
+            db.add(
+                ScriptVersionReview(
+                    script_version_id=version.id,
+                    state=ScriptReviewState.approved,
+                    reviewed_by="sched-admin@nodelink.test",
+                    reason_sha256="r" * 64,
+                    reason_bytes=6,
+                )
+            )
+            ids.append(version.id)
+        script_id = item.id
+        await db.commit()
+    return script_id, ids
+
+
+async def _seed_site() -> str:
+    async with AsyncSessionLocal() as db:
+        org = Client(id=str(uuid4()), name=f"Org {uuid4().hex}")
+        site = Site(id=str(uuid4()), client_id=org.id, name="HQ")
+        db.add_all([org, site])
+        await db.commit()
+        return site.id
+
+
+def _library_schedule(site_id: str, version_id: str | None, number: int = 1) -> dict:
+    return {
+        "name": "Library job",
+        "enabled": True,
+        "target_type": "site",
+        "target_id": site_id,
+        "cron_expression": "0 * * * *",
+        "timezone": "UTC",
+        "kind": "powershell",
+        "script_version_id": version_id,
+        "payload": {"script": _version_content(number)},
+        "concurrency_policy": "skip",
+        "misfire_policy": "run_once",
+    }
+
+
+@pytest.mark.asyncio
+async def test_schedule_names_the_library_script_version_it_is_pinned_to(client):
+    site_id = await _seed_site()
+    script_id, (v1, _v2) = await _seed_approved_versions("Disk cleanup", 2)
+
+    def assert_named(task: dict) -> None:
+        # Pinned to v1 even though the script has since moved on to v2.
+        assert task["script_id"] == script_id
+        assert task["script_name"] == "Disk cleanup"
+        assert task["script_version"] == 1
+
+    created = await client.post("/scheduled-tasks", json=_library_schedule(site_id, v1))
+    assert created.status_code == 201, created.text
+    assert_named(created.json())
+    task_id = created.json()["id"]
+
+    assert_named((await client.get(f"/scheduled-tasks/{task_id}")).json())
+    listed = (await client.get("/scheduled-tasks")).json()["items"]
+    assert_named(next(t for t in listed if t["id"] == task_id))
+    assert_named((await client.put(f"/scheduled-tasks/{task_id}", json={"name": "Renamed"})).json())
+    assert_named((await client.post(f"/scheduled-tasks/{task_id}/toggle")).json())
+
+    handwritten = await client.post("/scheduled-tasks", json=_library_schedule(site_id, None))
+    assert handwritten.status_code == 201, handwritten.text
+    for key in ("script_id", "script_name", "script_version"):
+        assert handwritten.json()[key] is None
+
+
+@pytest.mark.asyncio
+async def test_naming_scripts_costs_the_same_queries_however_many_schedules_are_listed(client):
+    site_id = await _seed_site()
+    _script_id, version_ids = await _seed_approved_versions("Patch check", 4)
+    first, *others = version_ids
+    await client.post("/scheduled-tasks", json=_library_schedule(site_id, first, 1))
+    one_schedule = await statements_for_get(client, "/scheduled-tasks")
+
+    for number, version_id in enumerate(others, start=2):
+        created = await client.post("/scheduled-tasks", json=_library_schedule(site_id, version_id, number))
+        assert created.status_code == 201, created.text
+    four_schedules = await statements_for_get(client, "/scheduled-tasks")
+
+    assert four_schedules == one_schedule
 
 
 @pytest.mark.asyncio

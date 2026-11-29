@@ -39,6 +39,27 @@ test("scheduledTaskFromUnknown parses valid item", () => {
   assert.equal(item?.target_type, "site");
 });
 
+test("scheduledTaskFromUnknown reads the library script version a schedule is pinned to", () => {
+  const base = {
+    id: "sched-2", name: "Disk", enabled: true, target_type: "site", target_id: "site-1",
+    cron_expression: "0 0 * * *", timezone: "UTC", kind: "powershell", script_version_id: "sv-1",
+    next_run_at: "2026-12-01T00:00:00Z",
+  };
+  const named = scheduledTaskFromUnknown({ ...base, script_id: "s-disk", script_name: "Disk cleanup", script_version: 1 });
+  assert.equal(named?.script_id, "s-disk");
+  assert.equal(named?.script_name, "Disk cleanup");
+  assert.equal(named?.script_version, 1);
+
+  // A missing or malformed identity drops as a whole; the schedule still parses.
+  for (const identity of [{}, { script_id: "s-disk", script_name: "Disk cleanup", script_version: "1" }]) {
+    const item = scheduledTaskFromUnknown({ ...base, ...identity });
+    assert.equal(item?.script_version_id, "sv-1");
+    assert.equal(item?.script_id, null);
+    assert.equal(item?.script_name, null);
+    assert.equal(item?.script_version, null);
+  }
+});
+
 test("scheduledTaskListFromUnknown parses list data", () => {
   const list = scheduledTaskListFromUnknown({
     items: [

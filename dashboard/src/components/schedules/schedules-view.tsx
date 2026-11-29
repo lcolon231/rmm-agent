@@ -15,6 +15,7 @@ import { PageHeader, PageStack } from "../shell/page-header";
 import { DefinitionList, Drawer } from "../ui/drawer";
 import { DataTable, PrimaryCell, TableFooter, type Column } from "../ui/data-table";
 import { FilterBar, FilterChip } from "../ui/filter-bar";
+import { NamedId, rawIdClass } from "../ui/named-id";
 import { StatRow, StatTile } from "../ui/stat-tile";
 import { EmptyState, ErrorState } from "../ui/states";
 import { StatusBadge } from "../ui/status-badge";
@@ -44,15 +45,6 @@ function sortSchedules(items: readonly ScheduledTaskItem[]) {
 
 type DisplayNames = ReturnType<typeof scheduleDisplayNames>;
 
-const rawId = "font-(family-name:--font-data) text-[13px] break-all";
-
-/** A resolved name with its raw ID beneath, or the raw ID alone when the
- * record is gone or not visible to this operator. */
-function NamedId({ name, id }: { name: string | null; id: string }) {
-  if (!name) return <span className={rawId}>{id}</span>;
-  return <span className="grid gap-0.5"><span>{name}</span><span className={`${rawId} text-[12px] text-(--muted)`}>{id}</span></span>;
-}
-
 function StateBadge({ task }: { task: ScheduledTaskItem }) {
   return task.enabled ? <StatusBadge tone="ok">Active</StatusBadge> : <StatusBadge tone="off">Paused</StatusBadge>;
 }
@@ -80,7 +72,7 @@ function ScheduleDrawer({ task, canChange, names, onClose }: { task: ScheduledTa
           { term: "Applies to", value: appliesTo(task) },
           { term: task.target_type === "site" ? "Site" : "Endpoint", value: <NamedId name={names.target(task.target_type, task.target_id)} id={task.target_id} /> },
           { term: "Kind", value: kindLabel(task.kind) },
-          { term: "Library script", value: task.script_version_id ? <NamedId name={names.script(task.script_version_id)} id={task.script_version_id} /> : "None" },
+          { term: "Library script", value: task.script_version_id ? <NamedId name={names.script(task)} id={task.script_version_id} /> : "None" },
         ]}
       />
       <p className="m-0 text-xs text-(--muted)">&ldquo;Sent to devices&rdquo; means the commands were sent, not that they finished. Each run&apos;s result is in Tasks.</p>
@@ -112,9 +104,9 @@ export function SchedulesView({ schedules, role, sources = NO_SCHEDULE_SOURCES }
       key: "kind",
       header: "Kind",
       cell: (task) => <PrimaryCell title={<span className="font-normal">{kindLabel(task.kind)}</span>}
-        sub={task.script_version_id ? (names.script(task.script_version_id) ?? <span className={rawId}>{task.script_version_id}</span>) : undefined} />,
+        sub={task.script_version_id ? <NamedId name={names.script(task)} id={task.script_version_id} /> : undefined} />,
     },
-    { key: "target", header: "Applies to", cell: (task) => <PrimaryCell title={names.target(task.target_type, task.target_id) ?? appliesTo(task)} sub={<span className={rawId}>{task.target_id}</span>} /> },
+    { key: "target", header: "Applies to", cell: (task) => <PrimaryCell title={names.target(task.target_type, task.target_id) ?? appliesTo(task)} sub={<span className={rawIdClass}>{task.target_id}</span>} /> },
     { key: "next", header: "Next run", cell: (task) => (task.enabled ? formatScheduleDateTime(task.next_run_at) : <span className="text-(--muted)">Not while paused</span>) },
     {
       key: "last",

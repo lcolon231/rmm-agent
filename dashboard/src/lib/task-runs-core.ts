@@ -4,6 +4,8 @@
 // than imported: this module is loaded directly by the node:test runner, which
 // does not resolve the "@/" path alias. They are structurally identical to the
 // command-console definitions, so values flow between the two without casts.
+import { scriptIdentityFromRecord, type ScriptIdentity } from "./script-library-core.ts";
+
 export type CommandKind =
   | "powershell"
   | "shell"
@@ -54,34 +56,12 @@ export type TaskRunItem = {
   actor_email: string | null;
   actor_operator_id: string | null;
   script_version_id: string | null;
-  /** The library script that version belongs to, as the server resolved it.
-   * All three are null together when the server could not name it. */
-  script_id: string | null;
-  script_name: string | null;
-  script_version: number | null;
   script_parameter_value_set_id: string | null;
   dispatch_audit_event_id: string | null;
   planned_at: string | null;
   attempt: number;
   parent_command_id: string | null;
-};
-
-type ScriptIdentity = Pick<TaskRunItem, "script_id" | "script_name" | "script_version">;
-
-const NO_SCRIPT_IDENTITY: ScriptIdentity = { script_id: null, script_name: null, script_version: null };
-
-function isPositiveInteger(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 1;
-}
-
-/** Display-only, so a malformed identity drops to null instead of rejecting the run. */
-function scriptIdentityFromRecord(value: Record<string, unknown>): ScriptIdentity {
-  const { script_id, script_name, script_version } = value;
-  if (!isNonEmptyString(script_id) || !isNonEmptyString(script_name) || !isPositiveInteger(script_version)) {
-    return NO_SCRIPT_IDENTITY;
-  }
-  return { script_id, script_name, script_version };
-}
+} & ScriptIdentity;
 
 export type TaskRunHistoryData = {
   items: TaskRunItem[];

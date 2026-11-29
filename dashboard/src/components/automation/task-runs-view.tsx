@@ -18,6 +18,7 @@ import {
   type TaskRunHistoryData,
   type TaskRunItem,
 } from "@/lib/task-runs-core";
+import { scriptIdentityLabel } from "@/lib/script-library-core";
 
 import { PageHeader, PageStack } from "../shell/page-header";
 import { Button, ButtonLink } from "../ui/button";
@@ -25,6 +26,7 @@ import { cx, focusRing } from "../ui/cx";
 import { DataTable, PrimaryCell, TableFooter, type Column } from "../ui/data-table";
 import { DefinitionList, Drawer } from "../ui/drawer";
 import { FilterBar } from "../ui/filter-bar";
+import { NamedId } from "../ui/named-id";
 import { StatRow, StatTile } from "../ui/stat-tile";
 import { EmptyState, ErrorState } from "../ui/states";
 import { StatusBadge, toneStyles } from "../ui/status-badge";
@@ -53,15 +55,7 @@ function runHref(run: TaskRunItem) {
 function origin(run: TaskRunItem) {
   if (!run.script_version_id) return "Not from the library";
   // The server names the exact version the run pinned, not the script's latest.
-  if (run.script_name && run.script_version !== null) {
-    return (
-      <span className="grid gap-0.5">
-        <span>{`${run.script_name} · v${run.script_version}`}</span>
-        <span className="font-(family-name:--font-data) text-[12px] break-all text-(--muted)">{run.script_version_id}</span>
-      </span>
-    );
-  }
-  return <span className="font-(family-name:--font-data) text-[13px]">Script {run.script_version_id.slice(0, 8)}</span>;
+  return <NamedId name={scriptIdentityLabel(run)} id={run.script_version_id} />;
 }
 
 function FilterForm({ filters, filtered }: { filters: TaskRunFilters; filtered: boolean }) {
