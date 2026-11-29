@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
@@ -61,7 +61,13 @@ _manage_task = tenant_access(OperatorRole.operator, ClientRole.client_operator)
 
 
 def _visible_task_filter(operator: Operator):
-    """Tenant condition for listing: each task is in its target's client."""
+    """Client-boundary condition for listing: a task is in its target's client.
+
+    A platform admin sees every task, including one whose target is gone, so
+    it can be found and removed.
+    """
+    if operator.is_platform_admin:
+        return true()
     return or_(
         and_(
             ScheduledTask.target_type == ScheduleTargetType.agent,
@@ -322,6 +328,7 @@ async def update_scheduled_task(
         db,
         action="scheduled_task.updated",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.commit()
@@ -351,6 +358,7 @@ async def delete_scheduled_task(
         db,
         action="scheduled_task.deleted",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.delete(task)
@@ -384,6 +392,7 @@ async def toggle_scheduled_task(
         db,
         action="scheduled_task.toggled",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.commit()
@@ -419,6 +428,7 @@ async def run_scheduled_task_now(
         db,
         action="scheduled_task.manually_triggered",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.commit()

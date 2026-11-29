@@ -18,6 +18,7 @@ os.environ.setdefault("SECRET_KEY", "test-secret")
 os.environ.setdefault("COMMAND_SIGNING_KEY_PATH", "command_signing_key.pem")
 _OP_A_PW = os.environ.setdefault("NODELINK_TEST_OP_A_PW", "op-a-pw")
 _RO_A_PW = os.environ.setdefault("NODELINK_TEST_RO_A_PW", "ro-a-pw")
+_PLATFORM_PW = os.environ.setdefault("NODELINK_TEST_PLATFORM_PW", "platform-pw")
 
 from datetime import datetime, timedelta, timezone  # noqa: E402
 
@@ -82,9 +83,15 @@ async def tenancy():
             password_hash=hash_password(_RO_A_PW),
             role=OperatorRole.operator,
         )
+        platform = Operator(
+            email="sched-platform@nodelink.test",
+            password_hash=hash_password(_PLATFORM_PW),
+            role=OperatorRole.admin,
+            is_platform_admin=True,
+        )
         client_a = RMMClient(name="Alpha Clinic")
         client_b = RMMClient(name="Bravo Corp")
-        db.add_all([op_a, ro_a, client_a, client_b])
+        db.add_all([op_a, ro_a, platform, client_a, client_b])
         await db.flush()
 
         site_a = Site(client_id=client_a.id, name="A-HQ")
@@ -107,7 +114,11 @@ async def tenancy():
         task_a_site = _task("A site task", ScheduleTargetType.site, site_a.id)
         task_b_agent = _task("B agent task", ScheduleTargetType.agent, agent_b.id)
         task_b_site = _task("B site task", ScheduleTargetType.site, site_b.id)
-        db.add_all([task_a_agent, task_a_site, task_b_agent, task_b_site])
+        # Its agent is gone: the task has no client any more.
+        task_orphan = _task("Orphan task", ScheduleTargetType.agent, "gone-agent")
+        db.add_all([
+            task_a_agent, task_a_site, task_b_agent, task_b_site, task_orphan,
+        ])
 
         db.add_all([
             OperatorClientMembership(
@@ -121,6 +132,7 @@ async def tenancy():
         ])
         await db.commit()
         ids = {
+            "client_a": client_a.id,
             "client_b": client_b.id,
             "agent_a": agent_a.id,
             "agent_b": agent_b.id,
@@ -128,6 +140,7 @@ async def tenancy():
             "task_a_site": task_a_site.id,
             "task_b_agent": task_b_agent.id,
             "task_b_site": task_b_site.id,
+            "task_orphan": task_orphan.id,
         }
 
     transport = httpx.ASGITransport(app=app)
@@ -142,6 +155,7 @@ async def tenancy():
         auth = {
             "op_a": await login("sched-op-a@nodelink.test", _OP_A_PW),
             "ro_a": await login("sched-ro-a@nodelink.test", _RO_A_PW),
+            "platform": await login("sched-platform@nodelink.test", _PLATFORM_PW),
         }
         yield client, ids, auth
 
@@ -238,6 +252,8 @@ async def test_client_operator_manages_own_clients_task(tenancy):
         f"/scheduled-tasks/{task_id}", json={"name": "renamed"}, headers=auth["op_a"]
     )
     assert resp.status_code == 200 and resp.json()["name"] == "renamed"
+    [updated] = await _audit_events("scheduled_task.updated")
+    assert updated.organization_id == ids["client_a"]
     resp = await client.post(f"/scheduled-tasks/{task_id}/toggle", headers=auth["op_a"])
     assert resp.status_code == 200 and resp.json()["enabled"] is False
     resp = await client.delete(f"/scheduled-tasks/{task_id}", headers=auth["op_a"])
@@ -263,3 +279,22 @@ async def test_run_now_dispatches_only_the_named_task(tenancy):
         for key in ("task_a_site", "task_b_agent", "task_b_site"):
             untouched = await db.get(ScheduledTask, ids[key])
             assert untouched.last_run_at is None, key
+
+
+@pytest.mark.asyncio
+async def test_orphaned_task_is_a_plain_404_but_a_platform_admin_can_remove_it(
+    tenancy,
+):
+    """A task whose target is gone crossed no client boundary: operators get the
+    missing-task 404 with no abuse signal, and a platform admin can clean up."""
+    client, ids, auth = tenancy
+    task_id = ids["task_orphan"]
+    resp = await client.get(f"/scheduled-tasks/{task_id}", headers=auth["op_a"])
+    assert resp.status_code == 404
+    assert await _audit_events("tenant.access_denied") == []
+
+    listed = await client.get("/scheduled-tasks", headers=auth["platform"])
+    assert task_id in {item["id"] for item in listed.json()["items"]}
+    assert listed.json()["total"] == 5
+    resp = await client.delete(f"/scheduled-tasks/{task_id}", headers=auth["platform"])
+    assert resp.status_code == 204

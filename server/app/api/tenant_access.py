@@ -194,10 +194,13 @@ class TenantAccess:
     ) -> ScheduledTask:
         """A task belongs to its target's client (agent -> site, or site).
 
-        Reaching for another tenant's task is audited as ``tenant.access_denied``
+        Reaching for another client's task is audited as ``tenant.access_denied``
         before the ``404``: a schedule runs code unattended, so a probe at one
-        is worth an abuse signal. A dangling target fails closed like
-        :meth:`authorize_client` does.
+        is worth an abuse signal.
+
+        A task whose target is gone has no client. It is a plain ``404`` (no
+        client boundary was crossed, so nothing is audited), except for a
+        platform admin, who must still be able to remove it.
         """
         task = await self._load(ScheduledTask, task_id, not_found)
         agent_id: str | None = None
@@ -210,9 +213,13 @@ class TenantAccess:
         else:
             site = await self._db.get(Site, task.target_id)
             client_id = site.client_id if site is not None else None
-        if client_id is None or not await tenant_scope.is_client_visible(
-            self._operator, client_id, self._db
-        ):
+        if client_id is None:
+            if self._operator.is_platform_admin:
+                return task
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found)
+        # Visibility is checked here as well as in authorize_client so the
+        # denial can be audited before the 404; the tier check stays there.
+        if not await tenant_scope.is_client_visible(self._operator, client_id, self._db):
             await self._record_denial(
                 "scheduled_task", task.id, agent_id=agent_id, client_id=client_id
             )
@@ -222,14 +229,20 @@ class TenantAccess:
 
     async def _record_denial(
         self,
-        resource: str,
+        resource: Literal["scheduled_task"],
         resource_id: str,
         *,
         agent_id: str | None,
         client_id: str | None,
     ) -> None:
-        """Audit a cross-tenant reach, committed now: the ``404`` that follows
-        rolls the request's session back."""
+        """Audit a reach across the client boundary, committed now: the ``404``
+        that follows rolls the request's session back.
+
+        The event is deployment-wide (``organization_id`` null), like the
+        command dispatch denial: it is an abuse signal for platform admins, and
+        filing it under the probed client would show the prober to that
+        client's members.
+        """
         await self.record(
             "tenant.access_denied",
             {
