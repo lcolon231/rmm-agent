@@ -10,7 +10,8 @@ import (
 
 const Name = `\\.\pipe\nodelink-agent-chat`
 
-// Kind is the one-byte request; it is the whole message and carries no parameters.
+// Kind is the one-byte support pipe request; it is the whole message and
+// carries no parameters. Unrelated to signed command kinds.
 type Kind byte
 
 const OpenChat Kind = 1

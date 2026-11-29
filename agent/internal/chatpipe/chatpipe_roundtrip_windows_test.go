@@ -107,8 +107,8 @@ func awaitReply(t *testing.T, pipe windows.Handle) (status byte, got bool) {
 // requestWithin retries ErrUnavailable while the server goroutine creates the
 // pipe or a previous client still holds the single instance. ErrUnavailable is
 // only returned before the opcode is sent, so a retry can never double-open.
-func requestWithin(name string) error {
-	return retryUnavailable(func(ctx context.Context) error { return request(ctx, name, OpenChat) })
+func requestWithin(name string, kind Kind) error {
+	return retryUnavailable(func(ctx context.Context) error { return request(ctx, name, kind) })
 }
 
 func retryUnavailable(send func(context.Context) error) error {
@@ -139,7 +139,7 @@ func TestRequestRoundTripReportsHandlerOutcome(t *testing.T) {
 				sessions <- session
 				return tt.handler
 			}})
-			if err := requestWithin(name); err != tt.want {
+			if err := requestWithin(name, OpenChat); err != tt.want {
 				t.Fatalf("request = %v, want %v", err, tt.want)
 			}
 			// The session comes from the kernel, never the client's bytes.
@@ -159,7 +159,7 @@ func TestRequestIsRoutedToTheHandlerForItsKind(t *testing.T) {
 		OpenChat:  func(context.Context, uint32) error { routed <- OpenChat; return nil },
 		otherKind: func(context.Context, uint32) error { routed <- otherKind; return errors.New("refused") },
 	})
-	if err := retryUnavailable(func(ctx context.Context) error { return request(ctx, name, otherKind) }); err != ErrRefused {
+	if err := requestWithin(name, otherKind); err != ErrRefused {
 		t.Fatalf("other kind = %v, want ErrRefused from its own handler", err)
 	}
 	if got := <-routed; got != otherKind {
@@ -176,10 +176,10 @@ func TestRepeatRequestFromSameSessionIsRateLimited(t *testing.T) {
 	name := pipeName(t)
 	var calls atomic.Int32
 	startServer(t, name, Handlers{OpenChat: func(context.Context, uint32) error { calls.Add(1); return nil }})
-	if err := requestWithin(name); err != nil {
+	if err := requestWithin(name, OpenChat); err != nil {
 		t.Fatalf("first request = %v", err)
 	}
-	if err := requestWithin(name); err != ErrRefused {
+	if err := requestWithin(name, OpenChat); err != ErrRefused {
 		t.Fatalf("second request = %v, want ErrRefused", err)
 	}
 	if calls.Load() != 1 {
@@ -225,7 +225,7 @@ func TestMalformedRequestsNeverReachHandler(t *testing.T) {
 		t.Fatalf("handler ran %d times for malformed requests", calls.Load())
 	}
 	// The loop survives every malformed client and still serves a real one.
-	if err := requestWithin(name); err != nil {
+	if err := requestWithin(name, OpenChat); err != nil {
 		t.Fatalf("valid request after malformed ones = %v", err)
 	}
 }
