@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { isSameOrigin, requestOrigin } from "./dashboard-auth-core.ts";
-import { scriptItemFromUnknown, scriptParameterValueSetFromUnknown, type ScriptReviewState } from "./script-library-core.ts";
+import { SCRIPT_REASON_MAX_LENGTH, scriptItemFromUnknown, scriptParameterValueSetFromUnknown, type ScriptReviewState } from "./script-library-core.ts";
 
 type Role = "readonly" | "operator" | "admin";
 type Session = { kind: "anonymous" } | { kind: "unavailable" }
@@ -42,6 +42,11 @@ function object(value: unknown): Record<string, unknown> | null {
 }
 function validText(value: unknown, min: number, max: number): value is string {
   return typeof value === "string" && value.trim().length >= min && value.trim().length <= max;
+}
+/** Names the length limit, which the generic validation message would otherwise hide. */
+function reasonTooLong(body: Record<string, unknown>): Response | null {
+  return typeof body.reason === "string" && body.reason.trim().length > SCRIPT_REASON_MAX_LENGTH
+    ? json({ error: `Keep the reason to ${SCRIPT_REASON_MAX_LENGTH} characters or fewer.` }, 400) : null;
 }
 function validVersionInput(body: Record<string, unknown>, includeName: boolean): boolean {
   const allowed = new Set(["language", "content", "description", "tags", "supported_platforms", "parameters", ...(includeName ? ["name"] : [])]);
@@ -116,8 +121,9 @@ export async function handleScriptReview(request: Request, scriptId: string, ver
 }) {
   const auth = await authorize(request, dependencies.getSession, "admin"); if (isResponse(auth)) return auth;
   const body = object(await request.json().catch(() => null));
+  const tooLong = body && reasonTooLong(body); if (tooLong) return tooLong;
   if (!body || Object.keys(body).some((key) => !["state", "reason"].includes(key))
-      || (body.state !== "approved" && body.state !== "rejected") || !validText(body.reason, 3, 500)
+      || (body.state !== "approved" && body.state !== "rejected") || !validText(body.reason, 3, SCRIPT_REASON_MAX_LENGTH)
       || !Number.isInteger(version) || version < 1) return json({ error: "A final decision and review reason are required." }, 400);
   try { return mutationResult(await dependencies.review(auth.token, scriptId, version, body.state, body.reason.trim())); }
   catch (error) { return mappedError(error); }
@@ -128,9 +134,10 @@ export async function handleScriptDeprecate(request: Request, scriptId: string, 
 }) {
   const auth = await authorize(request, dependencies.getSession, "admin"); if (isResponse(auth)) return auth;
   const body = object(await request.json().catch(() => null));
+  const tooLong = body && reasonTooLong(body); if (tooLong) return tooLong;
   if (!body || !Number.isInteger(body.expected_record_version) || (body.expected_record_version as number) < 1
       || !validText(body.request_id, 8, 64) || !/^[A-Za-z0-9._:-]+$/.test(body.request_id)
-      || !validText(body.reason, 3, 500)) return json({ error: "A current record version, request id, and reason are required." }, 400);
+      || !validText(body.reason, 3, SCRIPT_REASON_MAX_LENGTH)) return json({ error: "A current record version, request id, and reason are required." }, 400);
   try { return mutationResult(await dependencies.deprecate(auth.token, scriptId,
     body.expected_record_version as number, body.request_id, body.reason.trim())); }
   catch (error) { return mappedError(error); }

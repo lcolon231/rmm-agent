@@ -104,6 +104,32 @@ test("Escape cancels a confirm dialog and nothing is confirmed", () => {
   assert.deepEqual(reasons, []);
 });
 
+test("a reason over the dialog's limit is counted, named, and cannot be confirmed", () => {
+  const reasons: string[] = [];
+  render(<ConfirmDialog open onCancel={() => {}} onConfirm={(reason) => { reasons.push(reason); }} maxLength={20}
+    title="Approve version 1?" consequence="A review is final." confirmLabel="Approve version" />);
+  const confirm = screen.getByRole("button", { name: "Approve version" }) as HTMLButtonElement;
+  const reason = screen.getByLabelText("Reason (required)");
+
+  fireEvent.change(reason, { target: { value: "  Risk low  " } });
+  assert.ok(screen.getByText("8 / 20 characters"), "the count is of trimmed text");
+  assert.equal(confirm.disabled, false);
+
+  fireEvent.change(reason, { target: { value: "Risk low after local testing" } });
+  assert.ok(screen.getByText("8 characters over the 20-character limit."));
+  assert.equal(reason.getAttribute("aria-invalid"), "true");
+  assert.equal(confirm.disabled, true);
+  fireEvent.submit(confirm.closest("form")!);
+  assert.deepEqual(reasons, [], "submitting with Enter is also refused");
+});
+
+test("a confirm dialog without a limit shows no count", () => {
+  render(<ConfirmDialog open onCancel={() => {}} onConfirm={() => {}} title="Revoke token?" consequence="It stops working." confirmLabel="Revoke token" />);
+  fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "x".repeat(2_000) } });
+  assert.equal(screen.queryByText(/characters/), null);
+  assert.equal((screen.getByRole("button", { name: "Revoke token" }) as HTMLButtonElement).disabled, false);
+});
+
 test("a confirm dialog opens with an empty reason every time", () => {
   const { rerender } = render(
     <ConfirmDialog open onCancel={() => {}} onConfirm={() => {}} title="Revoke token?" consequence="It stops working." confirmLabel="Revoke token" />,
