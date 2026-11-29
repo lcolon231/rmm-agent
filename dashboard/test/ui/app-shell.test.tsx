@@ -192,3 +192,20 @@ test("global search submits to the device list with a bounded query", () => {
     globalThis.fetch = original;
   }
 });
+
+test("every shell page carries the assistant launcher instead of a sidebar entry", (t) => {
+  stubFetch(t);
+  renderShell(readonly, "/alerts");
+
+  const launcher = screen.getByRole("button", { name: "AI assistant" });
+  assert.equal(launcher.getAttribute("aria-expanded"), "false");
+  assert.equal(within(fullNav()).queryByRole("link", { name: "AI assistant" }), null);
+  assert.ok(!NAV_GROUPS.some((group) => group.items.some((item) => item.href === "/assistant")));
+});
+
+test("the full assistant page does not stack a second assistant on top of itself", (t) => {
+  stubFetch(t);
+  renderShell(admin, "/assistant");
+
+  assert.equal(screen.queryByRole("button", { name: "AI assistant" }), null);
+});

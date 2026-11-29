@@ -82,7 +82,7 @@ test("a high-risk action cannot be confirmed without a reason for the audit reco
   const confirm = within(dialog).getByRole("button", { name: "Restart device" }) as HTMLButtonElement;
   const reason = within(dialog).getByLabelText("Reason (required)");
 
-  assert.equal(document.activeElement, reason, "focus starts in the reason box");
+  assert.ok(document.activeElement === reason, "focus starts in the reason box");
   assert.equal(confirm.disabled, true);
   fireEvent.change(reason, { target: { value: "   " } });
   assert.equal(confirm.disabled, true, "whitespace is not a reason");
@@ -139,7 +139,7 @@ test("the drawer closes on Escape and on the scrim, returning focus to its opene
 
   fireEvent.keyDown(document, { key: "Escape" });
   assert.equal(screen.queryByRole("dialog"), null);
-  assert.equal(document.activeElement, opener);
+  assert.ok(document.activeElement === opener, "focus returns to the opener");
 
   fireEvent.click(opener);
   fireEvent.click(screen.getByTestId("drawer-scrim"));
@@ -153,9 +153,9 @@ test("Tab is trapped inside the open drawer", () => {
   const last = screen.getByRole("button", { name: "Open device" });
   last.focus();
   fireEvent.keyDown(document, { key: "Tab" });
-  assert.equal(document.activeElement, close, "Tab from the last control wraps to the first");
+  assert.ok(document.activeElement === close, "Tab from the last control wraps to the first");
   fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-  assert.equal(document.activeElement, last, "Shift+Tab from the first wraps to the last");
+  assert.ok(document.activeElement === last, "Shift+Tab from the first wraps to the last");
 });
 
 type Device = { id: string; host: string };
@@ -216,7 +216,7 @@ test("arrow keys move between tabs and only the selected tab is tabbable", () =>
   fireEvent.keyDown(summary, { key: "ArrowLeft" });
   const patches = screen.getByRole("tab", { name: "Patches" });
   assert.equal(patches.getAttribute("aria-selected"), "true", "ArrowLeft wraps to the last tab");
-  assert.equal(document.activeElement, patches);
+  assert.ok(document.activeElement === patches, "focus moves to the selected tab");
   assert.ok(screen.getByText("Panel patches"));
   assert.equal(screen.getByRole("tabpanel").getAttribute("aria-labelledby"), patches.id);
 });

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { NavigationData } from "@/lib/client-navigation";
 import type { DashboardOperator } from "@/lib/dashboard-auth-core";
 
+import { AssistantWidget } from "../assistant/assistant-widget";
 import { useModal } from "../ui/use-modal";
 import { anchorLine, IntegrityHeadline } from "./integrity";
 import { activeHref as findActiveHref, groupForHref, visibleGroups } from "./nav-groups";
@@ -127,6 +128,7 @@ export function AppShell({
   const groups = useMemo(() => visibleGroups(operator.role), [operator.role]);
   const active = findActiveHref(pathname, groups);
   const client = navigation?.items.find((item) => item.id === selectedClientId);
+  const assistantClients = useMemo(() => navigation?.items.map(({ id, name }) => ({ id, name })) ?? [], [navigation]);
   const site = client?.sites.find((item) => item.id === selectedSiteId);
 
   const data: SidebarData = {
@@ -211,6 +213,8 @@ export function AppShell({
           <RecordFooter integrity={integrity} operatorEmail={operator.email} />
         </main>
       </div>
+      {/* The full page already is the assistant; everywhere else it floats. */}
+      {pathname === "/assistant" ? null : <AssistantWidget clients={assistantClients} pathname={pathname} />}
     </div>
   );
 }
