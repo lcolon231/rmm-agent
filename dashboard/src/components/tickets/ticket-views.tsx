@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { formatChatTimestamp } from "@/lib/support-chat-core";
 import { TICKET_STATUS_LABELS, type TicketDetail, type TicketStatus, type TicketSummary } from "@/lib/support-ticket-core";
 
+import { SupportChatLaunchButton } from "../support-chat-launch-button";
 import { cx, focusRing } from "../ui/cx";
 import { cardClass } from "../ui/stat-tile";
 import { EmptyState, ErrorState } from "../ui/states";
@@ -68,7 +69,27 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export function TicketDetailView({ ticket }: { ticket: TicketDetail }) {
+/** A ticket gives the end user no way to reply, so the operator follows up in
+ * a support chat on the ticket's endpoint (issue #353). */
+function TicketSupportChat({ ticket, canStartChat }: { ticket: TicketDetail; canStartChat: boolean }) {
+  const conversation = ticket.support_conversation_id;
+  return (
+    <section aria-label="Support chat" className={cx(cardClass, "grid gap-3 px-5 py-4")}>
+      <h2 className="m-0 text-sm font-semibold text-(--ink)">Support chat</h2>
+      <SupportChatLaunchButton
+        launchPath={`/api/support/tickets/${encodeURIComponent(ticket.id)}/support-chat`}
+        capable={ticket.chat_launch_capable}
+        trusted={ticket.endpoint_trusted}
+        canOpen={canStartChat}
+      />
+      {conversation ? (
+        <Link className={cx(linkClass, "text-sm")} href={`/support/${encodeURIComponent(conversation)}`}>Open support chat</Link>
+      ) : null}
+    </section>
+  );
+}
+
+export function TicketDetailView({ ticket, canStartChat }: { ticket: TicketDetail; canStartChat: boolean }) {
   const heartbeat = ticket.context.last_heartbeat_at;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -105,6 +126,7 @@ export function TicketDetailView({ ticket }: { ticket: TicketDetail }) {
             <p className="m-0 mt-4 text-sm text-(--muted)">This endpoint has been removed.</p>
           )}
         </section>
+        {ticket.agent_id ? <TicketSupportChat ticket={ticket} canStartChat={canStartChat} /> : null}
       </aside>
     </div>
   );

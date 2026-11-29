@@ -161,6 +161,9 @@ class Ticket(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     # First time an operator opened the ticket; NULL drives the new-ticket badge.
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The support chat last started from this ticket (issue #353). Cleared when
+    # chat retention prunes the conversation.
+    support_conversation_id: Mapped[str | None] = mapped_column(ForeignKey("support_conversations.id", ondelete="SET NULL"))
     __table_args__ = (
         UniqueConstraint("client_id", "number", name="uq_ticket_client_number"),
         Index("ix_tickets_client_status", "client_id", "status"),

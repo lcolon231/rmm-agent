@@ -137,6 +137,54 @@ SUPPORT_CHAT_CAPABILITY = "support-chat-v1"
 SUPPORT_CHAT_LAUNCH_CAPABILITY = "support-chat-launch-v1"
 
 
+def can_launch_chat(agent: Agent | None) -> bool:
+    """Whether the endpoint can honor a technician launch right now."""
+    return (
+        agent is not None
+        and agent.trust_state == AgentTrustState.active
+        and SUPPORT_CHAT_LAUNCH_CAPABILITY in (agent.supported_capabilities or [])
+    )
+
+
+async def launch_technician_chat(db: AsyncSession, request: Request, operator: Operator, agent_id: str, *, not_found="Agent not found"):
+    """Open or reuse the endpoint's conversation and ask it to launch the chat.
+
+    Shared by the endpoint and ticket entry points so both enforce the same
+    tenant tier, trust, capability, and open-rate rules.
+    """
+    agent = await db.scalar(
+        select(Agent)
+        .where(Agent.id == agent_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if agent is None:
+        raise HTTPException(404, detail=not_found)
+    await assert_agent_visible(
+        operator,
+        agent,
+        db,
+        minimum=ClientRole.client_operator,
+        detail=not_found,
+    )
+    if agent.trust_state != AgentTrustState.active:
+        core.fail("agent_untrusted", 409)
+    if SUPPORT_CHAT_LAUNCH_CAPABILITY not in (agent.supported_capabilities or []):
+        core.fail("unsupported", 409)
+    limit(support_chat_open_limiter, agent.id)
+    return await core.open_technician_conversation(
+        db, agent, **evidence(request, operator.email, operator.id)
+    )
+
+
+def launch_response(conversation: SupportConversation) -> dict:
+    return {
+        "conversation_id": conversation.id,
+        "status": conversation.status,
+        "opened_by": conversation.opened_by,
+    }
+
+
 @operator_router.post("/conversations", status_code=201)
 async def open_technician_chat(
     body: TechnicianConversationOpenIn,
@@ -144,34 +192,7 @@ async def open_technician_chat(
     operator: Operator = Depends(require_role(OperatorRole.operator)),
     db: AsyncSession = Depends(get_db),
 ):
-    agent = await db.scalar(
-        select(Agent)
-        .where(Agent.id == body.agent_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if agent is None:
-        raise HTTPException(404, detail="Agent not found")
-    await assert_agent_visible(
-        operator,
-        agent,
-        db,
-        minimum=ClientRole.client_operator,
-        detail="Agent not found",
-    )
-    if agent.trust_state != AgentTrustState.active:
-        core.fail("agent_untrusted", 409)
-    if SUPPORT_CHAT_LAUNCH_CAPABILITY not in (agent.supported_capabilities or []):
-        core.fail("unsupported", 409)
-    limit(support_chat_open_limiter, agent.id)
-    conversation = await core.open_technician_conversation(
-        db, agent, **evidence(request, operator.email, operator.id)
-    )
-    return {
-        "conversation_id": conversation.id,
-        "status": conversation.status,
-        "opened_by": conversation.opened_by,
-    }
+    return launch_response(await launch_technician_chat(db, request, operator, body.agent_id))
 
 
 def _summary(conversation, endpoint, unread):

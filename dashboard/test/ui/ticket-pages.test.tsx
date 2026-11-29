@@ -20,6 +20,7 @@ mock.module("next/navigation", {
   namedExports: {
     notFound: () => { throw new NavigationSignal("not-found"); },
     redirect: (to: string) => { throw new NavigationSignal(`redirect:${to}`); },
+    useRouter: () => ({ push: () => {} }),
   },
 });
 
@@ -57,4 +58,17 @@ test("a readonly operator is told their role cannot view tickets, and nothing is
   render(await TicketsPage());
   assert.ok(screen.getByText("Your role cannot view tickets"));
   assert.equal(getTickets.mock.callCount(), 0);
+});
+
+test("an operator can start a support chat from a ticket on a launch-capable endpoint", async () => {
+  session = signedIn("operator");
+  loadTicket = async () => ({
+    id: ticketId, number: 3, agent_id: "22222222-2222-4222-8222-222222222222", endpoint: "PC-1", subject: "Printer offline",
+    status: "open", priority: "normal", category: null, assignee: null, created_at: "2026-11-28T12:00:00Z", new: false,
+    description: "It shows offline.", submitter_username: null,
+    context: { hostname: "PC-1", os: "windows", agent_version: "0.1.13", last_heartbeat_at: null },
+    support_conversation_id: null, endpoint_trusted: true, chat_launch_capable: true,
+  });
+  render(await visit());
+  assert.equal(screen.getByRole("button", { name: /Start support chat/ }).hasAttribute("disabled"), false);
 });
