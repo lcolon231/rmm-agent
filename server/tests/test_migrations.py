@@ -1372,12 +1372,13 @@ def test_every_model_column_binds_against_the_migrated_postgresql_schema(pg_data
                             async with connection.begin_nested():
                                 await connection.execute(statement)
                         except DBAPIError as exc:
-                            failures.append(f"{table.name}.{column.name}: {str(exc.orig).splitlines()[-1]}")
+                            failures.append(f"{table.name}.{column.name}: {str(exc.orig).splitlines()[0]}")
         finally:
             await engine.dispose()
         return failures
 
-    assert asyncio.run(probe()) == []
+    failures = asyncio.run(probe())
+    assert not failures, "\n".join(failures)
 
 
 def test_public_api_token_migration_is_additive_and_forward_only(tmp_path: Path):
