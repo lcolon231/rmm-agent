@@ -1334,6 +1334,53 @@ def test_orm_metadata_matches_alembic_head_indexes(database_pair: tuple[str, str
     assert drift == {}
 
 
+@pytest.mark.postgres
+def test_every_model_column_binds_against_the_migrated_postgresql_schema(pg_database_url: str):
+    """Writes bind each value with the model's column type; asyncpg casts it.
+
+    SQLite ignores those casts, so a model whose column type disagrees with
+    what the migration built passes every SQLite test and fails on PostgreSQL.
+    scheduled_tasks did: the model cast to ``scheduletargettype``, a type no
+    migration created, and every schedule creation in production was a 500.
+    Comparing each column with a NULL bound by its model type makes PostgreSQL
+    resolve the same cast and operator a write would, with no rows needed.
+    """
+    import app.models.models  # noqa: F401  (registers every table)
+    from sqlalchemy import JSON, bindparam, select
+    from sqlalchemy.exc import DBAPIError
+
+    from app.core.database import Base
+
+    command.upgrade(migration_config(pg_database_url), "head")
+
+    async def probe() -> list[str]:
+        failures: list[str] = []
+        engine = create_async_engine(pg_database_url)
+        try:
+            async with engine.connect() as connection, connection.begin():
+                for table in Base.metadata.sorted_tables:
+                    for column in table.columns:
+                        # PostgreSQL ``json`` has no equality operator to probe with.
+                        if isinstance(column.type, JSON):
+                            continue
+                        statement = select(column).where(
+                            column == bindparam("value", None, type_=column.type)
+                        ).limit(0)
+                        # A failed statement aborts the transaction; the
+                        # savepoint keeps the remaining probes running.
+                        try:
+                            async with connection.begin_nested():
+                                await connection.execute(statement)
+                        except DBAPIError as exc:
+                            failures.append(f"{table.name}.{column.name}: {str(exc.orig).splitlines()[0]}")
+        finally:
+            await engine.dispose()
+        return failures
+
+    failures = asyncio.run(probe())
+    assert not failures, "\n".join(failures)
+
+
 def test_public_api_token_migration_is_additive_and_forward_only(tmp_path: Path):
     """0051 (issue #72): API token and idempotency tables, nothing else."""
     path = tmp_path / "public-api-migration.db"
@@ -1436,3 +1483,28 @@ def test_wake_requests_migration_is_additive(tmp_path: Path):
         assert ("operators", "requested_by_operator_id", "SET NULL") in links
     with pytest.raises(RuntimeError, match="forward-only"):
         command.downgrade(config, "0053")
+
+
+def test_every_native_enum_a_model_binds_is_created_by_a_migration():
+    """On Postgres, SQLAlchemy casts a native-enum bind to its type name. A
+    model declaring a native enum over a column a migration made VARCHAR
+    fails every insert with "type does not exist"; SQLite never notices."""
+    import re
+
+    from sqlalchemy import Enum
+
+    from app.models.models import Base
+
+    migrations = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (Path(__file__).resolve().parents[1] / "alembic" / "versions").glob("*.py")
+    ).lower()
+    missing = [
+        f"{table.name}.{column.name} ({column.type.name})"
+        for table in Base.metadata.sorted_tables
+        for column in table.columns
+        if isinstance(column.type, Enum)
+        and column.type.native_enum
+        and not re.search(rf"""name\s*=\s*["']{re.escape(column.type.name.lower())}["']""", migrations)
+    ]
+    assert missing == [], "declare these native_enum=False or create the type in a migration"
