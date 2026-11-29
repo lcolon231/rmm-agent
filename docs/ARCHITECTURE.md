@@ -199,7 +199,9 @@ The current command kinds are `powershell`, `shell`, `collect_inventory`,
 `remediation_rollback`, plus `reboot`, `shutdown`, `cancel_power_action`,
 `query_event_log`, `scan_packages`, `install_packages`, `deploy_software`,
 `list_services`, `control_service`, `list_processes`, `terminate_process`,
-`agent_self_update`, and `agent_update_rollback`.
+`agent_self_update`, `agent_update_rollback`, and `wake_on_lan` (sent to a
+wake proxy by the wake endpoint, never dispatched directly; see
+[`WAKE-ON-LAN.md`](WAKE-ON-LAN.md)).
 Inventory/update operations are authorized by the operator role.
 Software deployment (`deploy_software`) is administrator-only and capability-gated
 (`software-deployment-v1`); see [`SOFTWARE-DEPLOYMENT.md`](SOFTWARE-DEPLOYMENT.md).

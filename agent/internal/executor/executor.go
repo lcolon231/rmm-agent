@@ -75,6 +75,9 @@ const (
 	// ever accepts script text.
 	KindAgentSelfUpdate     = "agent_self_update"
 	KindAgentUpdateRollback = "agent_update_rollback"
+	// KindWakeOnLAN makes this endpoint a wake proxy (issue #369): it
+	// broadcasts magic packets for the signed MACs of another endpoint.
+	KindWakeOnLAN = "wake_on_lan"
 )
 
 // defaultTimeout bounds how long any single command may run.

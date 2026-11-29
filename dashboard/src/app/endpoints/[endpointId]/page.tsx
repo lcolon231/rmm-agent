@@ -11,6 +11,8 @@ import { getEndpointDetail } from "@/lib/endpoint-detail";
 import { detailAsListItem } from "@/lib/endpoint-summary-core";
 import { getMonitoringAlerts } from "@/lib/monitoring";
 import { NodelinkApiError } from "@/lib/nodelink-api";
+import { getEndpointWake } from "@/lib/wake";
+import { wakeStatusFromUnknown } from "@/lib/wake-core";
 
 export const dynamic = "force-dynamic";
 
@@ -51,10 +53,11 @@ export default async function EndpointPage({
   const historyHours = [6, 24, 72, 168].includes(requestedHours) ? requestedHours : 24;
   const tab = query.tab === "remote" ? "remote" : "summary";
 
-  const [detail, alerts, commands] = await Promise.allSettled([
+  const [detail, alerts, commands, wake] = await Promise.allSettled([
     getEndpointDetail(session.sessionToken, endpointId, { historyHours, historyLimit: 500 }),
     getMonitoringAlerts(session.sessionToken),
     getCommandHistory(session.sessionToken, endpointId, { pageSize: RECENT_COMMANDS }),
+    getEndpointWake(session.sessionToken, endpointId),
   ]);
 
   if (detail.status === "rejected") {
@@ -82,6 +85,7 @@ export default async function EndpointPage({
       commands={commands.status === "fulfilled" ? commands.value.items.slice(0, RECENT_COMMANDS) : null}
       tab={tab}
       now={now.toISOString()}
+      wake={wake.status === "fulfilled" ? wakeStatusFromUnknown(wake.value) : null}
     />
   );
 }

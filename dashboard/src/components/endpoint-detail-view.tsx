@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { RemoteDesktopPanel } from "@/components/remote-desktop-panel";
 import { ShellSessionPanel } from "@/components/shell-session-panel";
 import { SupportChatLaunchButton } from "@/components/support-chat-launch-button";
+import { WakeEndpointButton } from "@/components/wake-endpoint-button";
 import { commandKindDefinitions, type CommandHistoryItem } from "@/lib/command-console-core";
 import type { DashboardOperator } from "@/lib/dashboard-auth-core";
 import { formatSeen, type DeviceStatus } from "@/lib/device-status-core";
@@ -14,6 +15,7 @@ import type { EndpointDetailData } from "@/lib/endpoint-detail";
 import { formatAgentVersion, formatEndpointDateTime, formatEndpointMetric, formatEndpointUptime } from "@/lib/endpoint-detail-core";
 import { commandBadge, formatHistoryWindow, readingRange, TRUST_LABELS, type ReadingKey } from "@/lib/endpoint-summary-core";
 import { SHELL_SESSION_CAPABILITY } from "@/lib/shell-session-core";
+import type { WakeStatusData } from "@/lib/wake-core";
 
 import { PageHeader, PageStack } from "./shell/page-header";
 import { ButtonLink } from "./ui/button";
@@ -34,6 +36,8 @@ type EndpointDetailViewProps = {
   commands: CommandHistoryItem[] | null;
   tab: EndpointDetailTab;
   now: string;
+  /** Wake availability (issue #369); null when it could not be loaded. */
+  wake?: WakeStatusData | null;
 };
 
 const READINGS: Array<{ key: ReadingKey; label: string; icon: LucideIcon }> = [
@@ -300,7 +304,7 @@ function RemoteTab({ endpoint, operator }: { endpoint: EndpointDetailData; opera
   );
 }
 
-export function EndpointDetailView({ endpoint, operator, status, commands, tab, now: nowIso }: EndpointDetailViewProps) {
+export function EndpointDetailView({ endpoint, operator, status, commands, tab, now: nowIso, wake = null }: EndpointDetailViewProps) {
   const now = new Date(nowIso);
   const base = `/endpoints/${encodeURIComponent(endpoint.id)}`;
   const canCommand = operator.role !== "readonly" && endpoint.trust_state === "active";
@@ -325,6 +329,9 @@ export function EndpointDetailView({ endpoint, operator, status, commands, tab, 
         }
       />
       <StatusBanner status={status} />
+      {endpoint.status !== "online" && endpoint.trust_state !== "revoked" ? (
+        <WakeEndpointButton endpointId={endpoint.id} status={endpoint.status} trustState={endpoint.trust_state} initialWake={wake} />
+      ) : null}
       <FreshnessNotice endpoint={endpoint} />
       <TabNav
         label="Device sections"

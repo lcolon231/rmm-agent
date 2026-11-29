@@ -284,6 +284,11 @@ class CommandKind(str, enum.Enum):
     # build automatically when the check fails. Neither kind carries script text.
     agent_self_update = "agent_self_update"
     agent_update_rollback = "agent_update_rollback"
+    # Wake-on-LAN through a same-site wake proxy (issue #369). The command goes
+    # to the *proxy*, never the sleeping target: its signed payload is the
+    # target's MAC list, and the proxy only ever broadcasts magic packets for
+    # those MACs. Dispatched by the wake endpoint, not the generic one.
+    wake_on_lan = "wake_on_lan"
 
 
 class CommandStatus(str, enum.Enum):
@@ -3713,3 +3718,51 @@ class ApiIdempotencyKey(Base):
         DateTime(timezone=True), default=_now, nullable=False
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class WakeStatus(str, enum.Enum):
+    """Where one wake request stands (issue #369).
+
+    pending     -> magic packets were asked for; no target heartbeat yet
+    succeeded   -> the target's heartbeat was accepted after the request
+    no_response -> still pending past the no-response timeout
+
+    A proxy's command result only ever means "packet sent". Only the target's
+    own heartbeat moves a wake to ``succeeded``.
+    """
+
+    pending = "pending"
+    succeeded = "succeeded"
+    no_response = "no_response"
+
+
+class WakeRequest(Base):
+    """One operator request to wake an offline endpoint (issue #369).
+
+    ``proxies`` is the bounded list of chosen wake proxies, each as
+    ``{"agent_id", "hostname", "command_id"}``: the commands are ordinary signed
+    ``wake_on_lan`` rows, so their delivery and results live on ``commands``.
+    """
+
+    __tablename__ = "wake_requests"
+    __table_args__ = (
+        Index("ix_wake_requests_target_created", "target_agent_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    target_agent_id: Mapped[str] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), nullable=False
+    )
+    requested_by_operator_id: Mapped[str | None] = mapped_column(
+        ForeignKey("operators.id", ondelete="SET NULL")
+    )
+    requested_by_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=WakeStatus.pending.value
+    )
+    proxies: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    mac_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

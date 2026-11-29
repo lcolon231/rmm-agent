@@ -172,7 +172,7 @@ func NormalizeStorage(diskRows, volumeRows []map[string]any) (map[string]any, st
 }
 
 // NormalizeNetwork builds the network section from adapter rows, bounding the
-// adapter list and each adapter's address list.
+// adapter list and each adapter's address and subnet-mask lists.
 func NormalizeNetwork(rows []map[string]any) (map[string]any, string) {
 	status := boundedStatus(len(rows), MaxNetworkAdapters)
 	if len(rows) > MaxNetworkAdapters {
@@ -192,13 +192,33 @@ func NormalizeNetwork(rows []map[string]any) (map[string]any, string) {
 			raw = raw[:MaxAddressesPerAdapter]
 			status = StatusPartial
 		}
+		// Subnet masks (issue #369) let the server tell which endpoints share
+		// a network when choosing a wake proxy. Windows reports them parallel
+		// to the addresses, and the server pairs them by position, so a mask
+		// follows its address when the address is kept and is "" when it is
+		// blank or malformed. Emitted only when collected, so an adapter
+		// without them serializes exactly as before.
+		rawMasks, _ := row["Masks"].([]any)
 		addresses := make([]string, 0, len(raw))
-		for _, entry := range raw {
-			if text, ok := entry.(string); ok && text != "" {
-				addresses = append(addresses, text)
+		masks := make([]string, 0, len(raw))
+		anyMask := false
+		for i, entry := range raw {
+			text, ok := entry.(string)
+			if !ok || text == "" {
+				continue
 			}
+			addresses = append(addresses, text)
+			mask := ""
+			if i < len(rawMasks) {
+				mask, _ = rawMasks[i].(string)
+			}
+			anyMask = anyMask || mask != ""
+			masks = append(masks, mask)
 		}
 		adapter["addresses"] = addresses
+		if anyMask {
+			adapter["subnet_masks"] = masks
+		}
 		adapters = append(adapters, adapter)
 	}
 	return map[string]any{"adapters": adapters}, status

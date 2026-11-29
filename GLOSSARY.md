@@ -112,6 +112,14 @@ _Avoid_: feature, version, support flag
 A regional forwarder that carries signed agent polling traffic to the server; origin is always the final fallback.
 _Avoid_: proxy, gateway, edge
 
+**Wake**:
+An operator request to power on an offline endpoint with a Wake-on-LAN magic packet; it succeeds only when the endpoint's own heartbeat arrives, and reads as no response after a timeout.
+_Avoid_: power on, boot, WoL (in UI copy)
+
+**Wake proxy**:
+An online, `active` endpoint in the same site that broadcasts the magic packet for a wake, because a sleeping endpoint cannot receive a command.
+_Avoid_: relay, waker, helper
+
 ## Commands and automation
 
 **Command**:

@@ -98,6 +98,8 @@ and SHA-256/Merkle roots—remains readable.
 | `package_install.gated` | `api/management.py` package install/upgrade gate (issue #55) | `provider`, `operation`, `requested`, `source_present`, `source_digest`, `signer_present` |
 | `package_scan.dispatched` | `api/management.py` package discovery dispatch (issue #55) | `provider` |
 | `software_deployment.dispatched` | `api/management.py` MSI/EXE deployment dispatch (issue #56) | `installer_type`, `sha256`, `url_sha256`, `argument_count`, `timeout_seconds`, `signer_pinned`, `success_code_override`, `reboot_policy` |
+| `wake.requested` | `api/management.py` operator wake of an offline endpoint through same-site wake proxies (issue #369) | `wake_id`, `target_agent_id`, `proxy_agent_ids`, `command_ids`, `mac_count` |
+| `wake.decided` | `core/wake.py` wake outcome: `succeeded` on the target's next accepted heartbeat, `no_response` when first read past the timeout | `wake_id`, `target_agent_id`, `status`, `elapsed_seconds` |
 | `service_control.dispatched` | `api/management.py` service control dispatch (issue #57) | `action`, `service`, `reason_sha256`, `reason_bytes` |
 | `process_terminate.dispatched` | `api/management.py` process termination dispatch (issue #57) | `pid`, `expected_name_present`, `reason_sha256`, `reason_bytes` |
 | `agent_update.release_published` | `api/agent_updates.py` signed agent release publication (issue #63) | `release_id`, `version`, `channel`, `platform`, `artifact_sha256`, `artifact_size_bytes`, `artifact_url_sha256`, `min_supported_version`, `signer_pinned`, `manifest_sha256`, `signing_key_id`, `failure_threshold_percent`, `min_attempts_before_halt` |

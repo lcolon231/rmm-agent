@@ -1695,7 +1695,8 @@
           "list_processes",
           "terminate_process",
           "agent_self_update",
-          "agent_update_rollback"
+          "agent_update_rollback",
+          "wake_on_lan"
         ],
         "title": "CommandKind",
         "type": "string"
@@ -2844,6 +2845,171 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WakeCreate": {
+        "additionalProperties": false,
+        "description": "A wake needs no operator payload: NodeLink picks the MACs and proxies.\n\nThe approval fields mirror command dispatch, for tenants that put\n``wake_on_lan`` behind an approval policy. The approval is raised against\nthe *target* endpoint with an empty payload.",
+        "properties": {
+          "approval_request_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Request Id"
+          },
+          "emergency_override_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emergency Override Id"
+          }
+        },
+        "title": "WakeCreate",
+        "type": "object"
+      },
+      "WakeOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mac_count": {
+            "title": "Mac Count",
+            "type": "integer"
+          },
+          "proxies": {
+            "items": {
+              "$ref": "#/components/schemas/WakeProxyOut"
+            },
+            "title": "Proxies",
+            "type": "array"
+          },
+          "requested_by_email": {
+            "title": "Requested By Email",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "succeeded",
+              "no_response"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target_agent_id": {
+            "title": "Target Agent Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "target_agent_id",
+          "status",
+          "requested_by_email",
+          "proxies",
+          "mac_count",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "WakeOut",
+        "type": "object"
+      },
+      "WakeProxyOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "command_id": {
+            "title": "Command Id",
+            "type": "string"
+          },
+          "hostname": {
+            "title": "Hostname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "hostname",
+          "command_id"
+        ],
+        "title": "WakeProxyOut",
+        "type": "object"
+      },
+      "WakeStatusOut": {
+        "description": "Whether Wake is possible right now, and the latest wake if any.\n\n``reason`` is ``None`` exactly when ``available`` is true; otherwise it is\nthe same code the wake endpoint would refuse with.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "wake_not_authorized",
+                  "wake_target_revoked",
+                  "wake_target_online",
+                  "wake_no_mac_known",
+                  "wake_no_proxy_online",
+                  "wake_already_pending"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "latest"
+        ],
+        "title": "WakeStatusOut",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -2860,7 +3026,7 @@
       "name": "AGPL-3.0-only"
     },
     "title": "NodeLink Public API",
-    "version": "2026-11-12"
+    "version": "2026-11-28"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3919,6 +4085,253 @@
           "public-v1"
         ],
         "x-nodelink-stability": "stable"
+      }
+    },
+    "/api/v1/endpoints/{endpoint_id}/wake": {
+      "get": {
+        "description": "Whether Wake is possible now (with the refusal code if not) and the\nlatest wake and its outcome (issue #369).",
+        "operationId": "get_endpoint_wake_api_v1_endpoints__endpoint_id__wake_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing, invalid, expired, revoked, or out-of-scope credential."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authenticated, but the role or client-role ceiling forbids this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found, or not visible in the caller's tenant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "API token request budget exhausted.",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Requests allowed per 60 s window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Requests left in the window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get Endpoint Wake",
+        "tags": [
+          "public-v1"
+        ],
+        "x-nodelink-stability": "beta"
+      },
+      "post": {
+        "description": "Wake an offline endpoint via Wake-on-LAN from same-site wake proxies.\n\nAdmission, in order: not visible -> 404; client role below\n``client_operator`` or global role below ``operator`` -> 403; then the\nendpoint rules in :func:`app.core.wake.assess`, each with its own code. The\nchosen proxies each get one ordinary signed ``wake_on_lan`` command. No\nmaintenance window or end-user consent applies: waking is not a power\noperation on the proxy and powers on a machine nobody is using.",
+        "operationId": "wake_endpoint_api_v1_endpoints__endpoint_id__wake_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "endpoint_id",
+            "required": true,
+            "schema": {
+              "title": "Endpoint Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional client retry key (issue #72). A retry with the same key and body replays the original response instead of a second wake.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional client retry key (issue #72). A retry with the same key and body replays the original response instead of a second wake.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Missing, invalid, expired, revoked, or out-of-scope credential."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Authenticated, but the role or client-role ceiling forbids this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found, or not visible in the caller's tenant."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "API token request budget exhausted.",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Requests allowed per 60 s window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Requests left in the window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After": {
+                "description": "Seconds until the budget refills.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Wake Endpoint",
+        "tags": [
+          "public-v1"
+        ],
+        "x-nodelink-idempotency": "header",
+        "x-nodelink-stability": "beta"
       }
     },
     "/api/v1/monitoring/alerts": {

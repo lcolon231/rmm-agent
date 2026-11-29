@@ -146,3 +146,15 @@ func TestSupportedCapabilitiesReturnsFreshSlice(t *testing.T) {
 		t.Fatal("SupportedCapabilities must return a fresh slice, not shared state")
 	}
 }
+
+func TestSupportedCapabilitiesAdvertisesWakeOnLAN(t *testing.T) {
+	for _, capability := range SupportedCapabilities() {
+		if capability == WakeOnLANCapabilityV1 {
+			if WakeOnLANCapabilityV1 != "wake-on-lan-v1" {
+				t.Fatalf("capability name drift: %q", WakeOnLANCapabilityV1)
+			}
+			return
+		}
+	}
+	t.Fatalf("SupportedCapabilities() must include %q", WakeOnLANCapabilityV1)
+}

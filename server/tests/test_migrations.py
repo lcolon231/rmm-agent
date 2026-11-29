@@ -43,7 +43,7 @@ def sqlite_url(path: Path) -> str:
 def test_assistant_migration_adds_bounded_private_history(tmp_path: Path):
     path = tmp_path / "assistant-migration.db"
     config = migration_config(sqlite_url(path))
-    assert ScriptDirectory.from_config(config).get_heads() == ["0053"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0054"]
     command.upgrade(config, "0041")
     command.upgrade(config, "0042")
     with sqlite3.connect(path) as connection:
@@ -1418,3 +1418,21 @@ def test_ticket_support_conversation_link_migration_is_additive(tmp_path: Path):
         assert ("support_conversations", "support_conversation_id", "SET NULL") in links
     with pytest.raises(RuntimeError, match="forward-only"):
         command.downgrade(config, "0052")
+
+
+def test_wake_requests_migration_is_additive(tmp_path: Path):
+    """0054 (issue #369): one new table for wake requests, nothing else touched."""
+    path = tmp_path / "wake-requests-migration.db"
+    config = migration_config(sqlite_url(path))
+    command.upgrade(config, "0053")
+    with sqlite3.connect(path) as connection:
+        before = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    command.upgrade(config, "0054")
+    with sqlite3.connect(path) as connection:
+        after = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert after - before == {"wake_requests"}
+        links = {(row[2], row[3], row[6]) for row in connection.execute("PRAGMA foreign_key_list(wake_requests)")}
+        assert ("agents", "target_agent_id", "CASCADE") in links
+        assert ("operators", "requested_by_operator_id", "SET NULL") in links
+    with pytest.raises(RuntimeError, match="forward-only"):
+        command.downgrade(config, "0053")

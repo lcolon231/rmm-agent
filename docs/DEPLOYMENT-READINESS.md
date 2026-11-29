@@ -428,6 +428,21 @@ reviewable, payload-bound approval at the moment it runs. Review existing
 schedules before enabling a policy that covers their kind. See
 [`APPROVAL-WORKFLOWS.md`](APPROVAL-WORKFLOWS.md).
 
+Revision `0054` makes two changes for issue #369. It adds the `wake_on_lan`
+value to the PostgreSQL `commandkind` enum, and it creates the
+`wake_requests` table. Both are additive. Deploy the migration and server
+first, then canary `wake-on-lan-v1` agents, then the dashboard.
+
+Agents that don't advertise the capability are never chosen as wake proxies.
+Until a site has an upgraded online agent, Wake reports `wake_no_proxy_online`.
+Agents report subnet masks in network inventory once upgraded; until then,
+NodeLink ranks wake proxies by heartbeat recency alone.
+
+Before rolling a component back, stop issuing wakes. Pending wakes then settle
+as `no_response` on their own. Crossing back before `0054` requires an
+exact-revision restore or a forward fix. Never remove the enum value in place.
+See [`WAKE-ON-LAN.md`](WAKE-ON-LAN.md).
+
 ## Rollback procedure
 
 Every release needs an exact-tag source manifest under `release-notes/`; the

@@ -572,6 +572,19 @@ PRODUCER_DETAILS = {
         "rejection": "agent_not_active",
         "trust_state": "quarantined",
     },
+    "wake.requested": {
+        "wake_id": ID1,
+        "target_agent_id": ID2,
+        "proxy_agent_ids": [ID3],
+        "command_ids": [ID1],
+        "mac_count": 2,
+    },
+    "wake.decided": {
+        "wake_id": ID1,
+        "target_agent_id": ID2,
+        "status": "no_response",
+        "elapsed_seconds": 301,
+    },
     "service_control.dispatched": {
         "action": "stop",
         "service": "Spooler",

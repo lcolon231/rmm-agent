@@ -3,7 +3,7 @@
 // render whatever element they return.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 
 import type { DashboardSessionState } from "@/lib/dashboard-auth-core";
 import { NodelinkApiError } from "@/lib/nodelink-api-core";
@@ -21,12 +21,15 @@ let loadAlerts: () => Promise<unknown> = async () => [];
 let loadCommands: () => Promise<unknown> = async () => ({ items: [] });
 mock.module("@/lib/monitoring", { namedExports: { getMonitoringAlerts: () => loadAlerts() } });
 mock.module("@/lib/command-console", { namedExports: { getCommandHistory: () => loadCommands() } });
+let loadWake: () => Promise<unknown> = async () => ({ available: true, reason: null, latest: null });
+mock.module("@/lib/wake", { namedExports: { getEndpointWake: () => loadWake() } });
 mock.module("@/components/endpoint-detail-view", {
   namedExports: {
-    EndpointDetailView: ({ endpoint, status, commands, tab }: { endpoint: { hostname: string }; status: { label: string }; commands: unknown[] | null; tab: string }) => (
+    EndpointDetailView: ({ endpoint, status, commands, tab, wake }: { endpoint: { hostname: string }; status: { label: string }; commands: unknown[] | null; tab: string; wake: { reason: string | null } | null }) => (
       <>
         <h1>Detail for {endpoint.hostname}</h1>
         <p>status:{status.label} tab:{tab} commands:{commands === null ? "unavailable" : commands.length}</p>
+        <p>wake:{wake === null ? "unavailable" : String(wake.reason)}</p>
       </>
     ),
   },
@@ -103,4 +106,20 @@ test("when alerts cannot load the device is not called critical", async () => {
   loadCommands = async () => ({ items: [] });
   render(await visit("agent-1", undefined, "bogus"));
   assert.equal(screen.getByText(/^status:/).textContent, "status:Healthy tab:summary commands:0");
+});
+
+test("wake availability is passed through allowlisted, and failing to load it does not hide the device", async () => {
+  session = signedIn;
+  loadDetail = async () => ({ id: "agent-1", hostname: "WS-042", status: "offline", current_telemetry: null });
+  loadAlerts = async () => [];
+  loadCommands = async () => ({ items: [] });
+  loadWake = async () => ({ available: false, reason: "wake_no_proxy_online", latest: null, leaked: "x" });
+  render(await visit("agent-1"));
+  assert.equal(screen.getByText(/^wake:/).textContent, "wake:wake_no_proxy_online");
+  cleanup();
+
+  loadWake = async () => { throw new NodelinkApiError(500, "down"); };
+  render(await visit("agent-1"));
+  assert.ok(screen.getByRole("heading", { name: "Detail for WS-042" }));
+  assert.equal(screen.getByText(/^wake:/).textContent, "wake:unavailable");
 });

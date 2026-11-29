@@ -20,6 +20,7 @@ SUPPORTED_COMMAND_KINDS = frozenset(
         "file_upload", "file_download", "registry_read", "registry_write",
         "registry_delete", "remediation_rollback",
         "reboot", "shutdown", "cancel_power_action",
+        "wake_on_lan",
         "query_event_log",
         "scan_packages", "install_packages",
         "deploy_software",

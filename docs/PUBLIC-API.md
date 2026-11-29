@@ -26,6 +26,8 @@ the only routes covered by this compatibility policy. The registry in code is
 | `GET /api/v1/endpoints` | stable | Paginated (`page`/`page_size`) |
 | `GET /api/v1/endpoints/{endpoint_id}` | stable | |
 | `GET /api/v1/endpoints/{endpoint_id}/inventory` | stable | |
+| `GET /api/v1/endpoints/{endpoint_id}/wake` | **beta** | Whether Wake is possible now (with its reason code) and the latest wake; see `docs/WAKE-ON-LAN.md` |
+| `POST /api/v1/endpoints/{endpoint_id}/wake` | **beta** | Wake an offline endpoint via same-site wake proxies; `Idempotency-Key` |
 | `GET /api/v1/agents/{agent_id}` | stable | |
 | `POST /api/v1/agents/{agent_id}/commands` | stable | Signed command dispatch; `Idempotency-Key` |
 | `GET /api/v1/agents/{agent_id}/commands` | stable | Paginated (`page`/`page_size`) |
@@ -185,7 +187,7 @@ may be added. Common statuses:
   route ships as `/api/v2` alongside v1, never in place.
 - **Revision date.** Each additive change to the public surface (a new route,
   or a new optional field or parameter) bumps `API_REVISION`. Every public
-  response carries it as `NodeLink-API-Version: 2026-11-12`, and
+  response carries it as `NodeLink-API-Version: 2026-11-28`, and
   `GET /api/v1/api-version` returns it.
 - **Additive within v1.** New response fields, new optional parameters, new
   error codes, and new enum values may appear at any revision. Clients

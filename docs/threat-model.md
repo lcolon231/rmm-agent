@@ -379,6 +379,35 @@ Windows may power off before result upload (the local outbox recovers after
 boot). Two-person approval and independent endpoint-user confirmation remain
 future defenses. See [`POWER-OPERATIONS.md`](POWER-OPERATIONS.md).
 
+Issue #369 lets an operator wake an offline endpoint. A wake proxy is another
+online, `active` endpoint in the same site, advertising `wake-on-lan-v1`, and
+it broadcasts Wake-on-LAN magic packets on its own LAN. The boundary is kept
+narrow:
+
+- The `wake_on_lan` command is an ordinary signed envelope with expiry and
+  nonce. Its strict payload is a list of 1-16 six-octet MACs, and unknown
+  fields are refused. The agent builds only the fixed 102-byte magic packet
+  and sends it to the limited broadcast and each interface's directed
+  broadcast, on UDP ports 9 and 7. A signed command therefore cannot turn the
+  proxy into a general packet sender.
+- The generic dispatcher refuses the kind. Only the wake endpoint issues it,
+  with MACs taken from the target's own inventory. Proxies come from the
+  target's site, so they come from the same client.
+- Proxy results mean "sent". Only the target's own accepted heartbeat marks a
+  wake `succeeded`.
+
+Residual risks:
+
+- An operator can power on any endpoint they could already manage. That
+  includes a quarantined one, which by design still receives no commands.
+- Directed broadcasts can reach other hosts on the proxy's subnet. Those hosts
+  receive only a magic packet for MACs from the target's inventory.
+- A compromised proxy can lie about what it sent, but it never learns more
+  than the target's MACs.
+
+Tenants that need dual control can put `wake_on_lan` behind an approval
+policy. See [`WAKE-ON-LAN.md`](WAKE-ON-LAN.md).
+
 Issue #65 adds a justified emergency override to the two-person approval
 boundary (issue #64). It deliberately re-admits a single-person decision, so
 the trust change is stated plainly: a tenant or platform administrator whose

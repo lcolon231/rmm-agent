@@ -39,6 +39,7 @@ import (
 	"github.com/lcolon231/rmm/agent/internal/svcproc"
 	"github.com/lcolon231/rmm/agent/internal/telemetry"
 	"github.com/lcolon231/rmm/agent/internal/verify"
+	"github.com/lcolon231/rmm/agent/internal/wake"
 )
 
 // errNoCredentials means there is neither a persisted identity nor an enrollment
@@ -847,6 +848,8 @@ func (a *Agent) processCommand(ctx context.Context, s *session, cmd client.Comma
 		executor.KindRegistryRead, executor.KindRegistryWrite,
 		executor.KindRegistryDelete, executor.KindRemediationRollback:
 		res = remediation.Execute(ctx, cmd.ID, cmd.Kind, cmd.Payload)
+	case executor.KindWakeOnLAN:
+		res = wake.Execute(ctx, cmd.Kind, cmd.Payload)
 	case executor.KindQueryEventLog:
 		res = eventlog.Execute(ctx, cmd.Kind, cmd.Payload)
 	case executor.KindScanPackages:

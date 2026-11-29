@@ -48,6 +48,9 @@ def authorize_command(
         CommandKind.scan_packages,
         CommandKind.list_services,
         CommandKind.list_processes,
+        # Waking only broadcasts a magic packet; it changes nothing on the
+        # proxy and powers on a machine the operator could already manage.
+        CommandKind.wake_on_lan,
     ):
         return CommandAuthorizationDecision(
             allowed=True,
