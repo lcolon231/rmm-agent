@@ -7,7 +7,10 @@ import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 
 import type { ScheduledTaskItem, ScheduledTaskTargetType } from "@/lib/scheduled-tasks-core";
-import { NO_SCHEDULE_SOURCES, schedulableScripts, type ScheduleSources } from "@/lib/schedule-form-core";
+import {
+  DEFAULT_RECURRENCE, daysInMonth, LAST_MONTHLY_DAY, MONTH_NAMES, NO_SCHEDULE_SOURCES, recurrenceToCron, schedulableScripts, WEEKDAY_NAMES,
+  type ScheduleFrequency, type ScheduleRecurrence, type ScheduleSources,
+} from "@/lib/schedule-form-core";
 import { scriptVersionFromUnknown, type ScriptLanguage, type ScriptReviewState, type ScriptVersion } from "@/lib/script-library-core";
 
 import { Button } from "../ui/button";
@@ -123,6 +126,50 @@ function TargetPicker({ targetType, targetId, onChange, sources }: {
   );
 }
 
+function dayOptions(last: number) {
+  return Array.from({ length: last }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>);
+}
+
+/** "When it runs": how often, at what time, and on which day. Becomes a cron expression on save. */
+function RecurrenceFields({ recurrence, onChange }: { recurrence: ScheduleRecurrence; onChange: (next: ScheduleRecurrence) => void }) {
+  const set = (patch: Partial<ScheduleRecurrence>) => onChange({ ...recurrence, ...patch });
+  const { frequency } = recurrence;
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3">
+        <Select label="When it runs" value={frequency}
+          onChange={(e) => set({ frequency: e.target.value as ScheduleFrequency, dayOfMonth: Math.min(recurrence.dayOfMonth, LAST_MONTHLY_DAY) })}>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+          <option value="yearly">Yearly</option>
+        </Select>
+        <Input label="At" type="time" required value={recurrence.time} onChange={(e) => set({ time: e.target.value })} />
+      </div>
+      {frequency === "weekly" ? (
+        <Select label="On" value={recurrence.weekday} onChange={(e) => set({ weekday: Number(e.target.value) })}>
+          {WEEKDAY_NAMES.map((day, i) => <option key={day} value={i}>{day}</option>)}
+        </Select>
+      ) : frequency === "monthly" ? (
+        <Select label="On day" hint={`Days after the ${LAST_MONTHLY_DAY}th are not offered, so no month is skipped.`}
+          value={recurrence.dayOfMonth} onChange={(e) => set({ dayOfMonth: Number(e.target.value) })}>
+          {dayOptions(LAST_MONTHLY_DAY)}
+        </Select>
+      ) : frequency === "yearly" ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Select label="Month" value={recurrence.month}
+            onChange={(e) => { const month = Number(e.target.value); set({ month, dayOfMonth: Math.min(recurrence.dayOfMonth, daysInMonth(month)) }); }}>
+            {MONTH_NAMES.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+          </Select>
+          <Select label="Day" value={recurrence.dayOfMonth} onChange={(e) => set({ dayOfMonth: Number(e.target.value) })}>
+            {dayOptions(daysInMonth(recurrence.month))}
+          </Select>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function LibraryPreview({ picked }: { picked: Picked | null }) {
   if (!picked) return null;
   if (picked.state === "loading") return <p role="status" className="m-0 text-sm text-(--muted)">Loading the script…</p>;
@@ -150,7 +197,7 @@ export function NewScheduleButton({ sources = NO_SCHEDULE_SOURCES }: { sources?:
   const [description, setDescription] = useState("");
   const [targetType, setTargetType] = useState<ScheduledTaskTargetType>("agent");
   const [targetId, setTargetId] = useState("");
-  const [cronExpression, setCronExpression] = useState("0 * * * *");
+  const [recurrence, setRecurrence] = useState<ScheduleRecurrence>(DEFAULT_RECURRENCE);
   const [timezone, setTimezone] = useState("UTC");
   const [kind, setKind] = useState<ScriptLanguage>("powershell");
   const [source, setSource] = useState<Source>("library");
@@ -200,6 +247,11 @@ export function NewScheduleButton({ sources = NO_SCHEDULE_SOURCES }: { sources?:
     setError(null);
     // A library schedule runs the picked version's exact body, so the kind
     // and payload come from that version, never from the form.
+    const cronExpression = recurrenceToCron(recurrence);
+    if (!cronExpression) {
+      setError("Choose when the schedule runs.");
+      return;
+    }
     let run: { kind: ScriptLanguage; text: string; script_version_id?: string };
     if (source === "custom") {
       run = { kind, text: commandText };
@@ -275,8 +327,7 @@ export function NewScheduleButton({ sources = NO_SCHEDULE_SOURCES }: { sources?:
             <option value="site">Every device at a site</option>
           </Select>
           <TargetPicker targetType={targetType} targetId={targetId} onChange={setTargetId} sources={sources} />
-          <Input label="When it runs (cron)" hint="Minute, hour, day, month, weekday. 0 * * * * is every hour." required placeholder="0 * * * *"
-            value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} className="font-(family-name:--font-data) text-[13px]" />
+          <RecurrenceFields recurrence={recurrence} onChange={setRecurrence} />
           <Select label="Time zone" value={timezone} onChange={(e) => setTimezone(e.target.value)}>
             <option value="UTC">UTC</option>
             <option value="America/New_York">America/New_York (EDT/EST)</option>
