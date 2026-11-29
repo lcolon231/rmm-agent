@@ -168,8 +168,15 @@ async def dispatch_scheduled_tasks_once(
             CommandKind.reboot,
             CommandKind.shutdown,
             CommandKind.cancel_power_action,
+            # Wake is not a scheduled kind either (issue #369): its proxies are
+            # chosen live by the wake endpoint.
+            CommandKind.wake_on_lan,
         }:
-            task.last_status = "power_operation_refused"
+            task.last_status = (
+                "wake_on_lan_refused"
+                if task.kind == CommandKind.wake_on_lan
+                else "power_operation_refused"
+            )
             task.last_run_at = now
             task.next_run_at = compute_next_run(task.cron_expression, task.timezone, now)
             task.updated_at = now

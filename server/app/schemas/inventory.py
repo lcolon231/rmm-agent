@@ -194,6 +194,12 @@ class NetworkAdapter(BaseModel):
     addresses: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
         default_factory=list, max_length=MAX_ADDRESSES_PER_ADAPTER
     )
+    # Subnet masks (dotted IPv4 masks or prefix lengths), parallel to
+    # ``addresses`` as Windows reports them (issue #369). Optional: agents that
+    # predate wake proxies omit it and still validate.
+    subnet_masks: list[Annotated[str, StringConstraints(max_length=64)]] | None = Field(
+        default=None, max_length=MAX_ADDRESSES_PER_ADAPTER
+    )
 
 
 class NetworkInventory(BaseModel):

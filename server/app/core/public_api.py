@@ -24,7 +24,7 @@ API_VERSION = "v1"
 #: Date-stamped revision of the v1 contract. Bumped for every additive change
 #: to the public surface (new route, new optional field), mirroring the
 #: webhook ``api_version`` convention. Sent as ``NodeLink-API-Version``.
-API_REVISION = "2026-11-12"
+API_REVISION = "2026-11-28"
 
 #: Minimum days between a route's ``Deprecation`` date and its ``Sunset``.
 DEPRECATION_MINIMUM_DAYS = 180
@@ -65,6 +65,11 @@ PUBLIC_ROUTES: tuple[PublicRoute, ...] = (
     PublicRoute("GET", f"{PREFIX}/endpoints", pagination=PAGINATION_PAGE),
     PublicRoute("GET", f"{PREFIX}/endpoints/{{endpoint_id}}"),
     PublicRoute("GET", f"{PREFIX}/endpoints/{{endpoint_id}}/inventory"),
+    PublicRoute("GET", f"{PREFIX}/endpoints/{{endpoint_id}}/wake", stability=BETA),
+    PublicRoute(
+        "POST", f"{PREFIX}/endpoints/{{endpoint_id}}/wake",
+        stability=BETA, idempotency=IDEMPOTENCY_HEADER,
+    ),
     PublicRoute("GET", f"{PREFIX}/agents/{{agent_id}}"),
     PublicRoute(
         "POST", f"{PREFIX}/agents/{{agent_id}}/commands",

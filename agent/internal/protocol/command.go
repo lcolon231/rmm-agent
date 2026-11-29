@@ -60,6 +60,10 @@ const (
 	// unsigned key bundles that arrive through a relay. The server offers a
 	// manifest, and enforces strict residency, only for agents advertising it.
 	RelayRoutingCapability = "relay-routing"
+	// WakeOnLANCapabilityV1 names the wake-proxy role (issue #369): the agent
+	// broadcasts Wake-on-LAN magic packets for the MACs in a signed wake_on_lan
+	// command. The server never picks an agent without it as a wake proxy.
+	WakeOnLANCapabilityV1 = "wake-on-lan-v1"
 )
 
 // SupportedCommandEnvelopeVersions returns a fresh slice so callers cannot
@@ -90,6 +94,7 @@ func SupportedCapabilitiesWith(chocolateyEnabled bool) []string {
 		SoftwareDeploymentCapabilityV1,
 		ServiceProcessCapabilityV1,
 		RelayRoutingCapability,
+		WakeOnLANCapabilityV1,
 	}
 	// Self-update commits through a Windows service restart, so only Windows
 	// builds advertise it. Elsewhere the server keeps failing closed.

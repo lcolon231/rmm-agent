@@ -147,6 +147,13 @@ The command journal is persisted before the OS action and the bounded result is
 retained across the disconnect/reboot. Non-Windows builds report unsupported.
 See [`docs/POWER-OPERATIONS.md`](../docs/POWER-OPERATIONS.md).
 
+Agents advertising `wake-on-lan-v1` can act as a **wake proxy**: the signed
+`wake_on_lan` command carries only a bounded list of the target's MACs, and the
+agent broadcasts one 102-byte magic packet per MAC to `255.255.255.255` and to
+each up IPv4 interface's directed broadcast, on UDP ports 9 and 7. Its result
+counts packets per interface and means "sent", never "woke". See
+[`docs/WAKE-ON-LAN.md`](../docs/WAKE-ON-LAN.md).
+
 ## Running as a Windows service
 
 ### GUI install (recommended for endpoints)

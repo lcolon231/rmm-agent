@@ -18,6 +18,7 @@ from app.api.deps import get_agent_for_credential_reattach, get_current_agent
 from app.core import support_chat as support_chat_core
 from app.models.models import SupportConversation, SupportConversationStatus, SupportParty
 from app.core import audit, inventory, metrics, monitoring, relays
+from app.core import wake as wake_core
 from app.core.clientip import client_ip
 from app.core.command_envelope import (
     SUPPORTED_COMMAND_ENVELOPE_VERSIONS,
@@ -389,6 +390,10 @@ async def heartbeat(
     from app.models.models import Heartbeat  # local import avoids cycle noise
 
     now = _now()
+    # Any accepted check-in, quarantined included, proves a pending wake for
+    # this endpoint worked (issue #369): the target's own heartbeat is the
+    # only evidence of "woke" NodeLink trusts.
+    await wake_core.record_target_heartbeat(db, agent)
 
     # Quarantine: the only permitted behavior is a minimal check-in so the
     # operator can see the endpoint is alive and the agent learns its state.

@@ -233,6 +233,29 @@ func TestNormalizeNetwork(t *testing.T) {
 			t.Fatalf("got %s/%s", got, status)
 		}
 	})
+	t.Run("subnet masks ride alongside addresses", func(t *testing.T) {
+		payload, status := NormalizeNetwork([]map[string]any{{
+			"Name":      "Ethernet",
+			"Addresses": []any{"10.0.0.5", "192.168.1.5", "fe80::1", "172.16.0.9"},
+			"Masks":     []any{"", "255.255.255.0", "64", 3.0},
+		}})
+		// Masks pair with addresses by position, so a blank or malformed entry
+		// is kept as "" rather than dropped and shifting the rest.
+		want := `{"adapters":[{"addresses":["10.0.0.5","192.168.1.5","fe80::1","172.16.0.9"],"name":"Ethernet","subnet_masks":["","255.255.255.0","64",""]}]}`
+		if got := wireJSON(t, payload); got != want || status != StatusOK {
+			t.Fatalf("got %s/%s", got, status)
+		}
+	})
+	t.Run("masks follow kept addresses and never outnumber them", func(t *testing.T) {
+		payload, _ := NormalizeNetwork([]map[string]any{{
+			"Addresses": []any{"", "10.0.0.5"},
+			"Masks":     []any{"255.0.0.0", "255.255.255.0", "255.255.0.0"},
+		}})
+		got := payload["adapters"].([]map[string]any)[0]["subnet_masks"].([]string)
+		if len(got) != 1 || got[0] != "255.255.255.0" {
+			t.Fatalf("masks = %v", got)
+		}
+	})
 	t.Run("dhcp false is kept", func(t *testing.T) {
 		payload, _ := NormalizeNetwork([]map[string]any{{"Dhcp": false}})
 		if got := wireJSON(t, payload); got != `{"adapters":[{"addresses":[],"dhcp_enabled":false}]}` {

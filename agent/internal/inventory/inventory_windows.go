@@ -136,6 +136,7 @@ Get-CimInstance Win32_NetworkAdapter -Filter "PhysicalAdapter=True" -ErrorAction
       Speed = if ($_.Speed) { [string]$_.Speed } else { $null }
       Dhcp = if ($cfg) { [bool]$cfg.DHCPEnabled } else { $null }
       Addresses = if ($cfg -and $cfg.IPAddress) { @($cfg.IPAddress) } else { @() }
+      Masks = if ($cfg -and $cfg.IPSubnet) { @($cfg.IPSubnet) } else { @() }
     }
   } | ConvertTo-Json -Compress -Depth 4`)
 	if err != nil {

@@ -31,6 +31,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import require_role
 from app.api.tenant_access import TenantAccess, tenant_access
 from app.core import idempotency, tenant_scope
+from app.core import wake as wake_core
 from app.core.tenant_scope import (
     agent_client_filter,
     assert_agent_visible,
@@ -158,7 +159,10 @@ from app.models.models import (
     WebhookDeliveryStatus,
     WebhookEndpoint,
     WebhookSecretVersion,
+    WakeRequest,
+    WakeStatus,
 )
+from app.schemas.wake import WakeCreate, WakeOut, WakeStatusOut
 from app.schemas.schemas import (
     AgentOut,
     AuditEventListOut,
@@ -264,6 +268,9 @@ _COMMAND_CAPABILITIES: dict[CommandKind, tuple[str, ...]] = {
     # this capability, so dispatch to anything else fails closed here.
     CommandKind.agent_self_update: ("agent-self-update-v1",),
     CommandKind.agent_update_rollback: ("agent-self-update-v1",),
+    # Wake proxies (issue #369). The wake endpoint only ever picks proxies that
+    # advertise this; the generic dispatcher refuses the kind outright.
+    CommandKind.wake_on_lan: (wake_core.CAPABILITY,),
 }
 
 _POWER_ACTION_KINDS = frozenset({CommandKind.reboot, CommandKind.shutdown})
@@ -1669,6 +1676,189 @@ async def get_endpoint_detail(
     )
 
 
+async def _wake_target(access: TenantAccess, endpoint_id: str) -> Agent:
+    return await access.agent(endpoint_id, not_found="Endpoint not found")
+
+
+def _wake_refusal(code: str, wake: WakeRequest | None = None) -> HTTPException:
+    detail: dict = {"code": code}
+    if wake is not None:
+        detail["wake"] = WakeOut.model_validate(wake).model_dump(mode="json")
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
+@router.get("/endpoints/{endpoint_id}/wake", response_model=WakeStatusOut)
+async def get_endpoint_wake(
+    endpoint_id: str,
+    access: TenantAccess = Depends(tenant_access(OperatorRole.readonly)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Whether Wake is possible now (with the refusal code if not) and the
+    latest wake and its outcome (issue #369)."""
+    target = await _wake_target(access, endpoint_id)
+    now = wake_core.utcnow()
+    assessment = await wake_core.assess(db, target, now)
+    reason = assessment.reason
+    if reason is None or reason == "wake_already_pending":
+        # Role is checked after the endpoint rules, so a readonly viewer still
+        # learns *why* a wake is impossible; it only hides "you could".
+        operator = access.operator
+        allowed = authorize_command(operator, target, CommandKind.wake_on_lan).allowed
+        if allowed and not operator.is_platform_admin:
+            membership = await tenant_scope.resolve_membership(operator, access.client_id, db)
+            allowed = membership is not None and tenant_scope.client_role_permits(
+                membership.role, ClientRole.client_operator
+            )
+        if not allowed and reason is None:
+            reason = "wake_not_authorized"
+    latest = await wake_core.latest_wake(db, target.id)
+    await db.commit()
+    return WakeStatusOut(
+        available=reason is None,
+        reason=reason,
+        latest=WakeOut.model_validate(latest) if latest is not None else None,
+    )
+
+
+@router.post(
+    "/endpoints/{endpoint_id}/wake",
+    response_model=WakeOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def wake_endpoint(
+    endpoint_id: str,
+    body: WakeCreate,
+    request: Request,
+    idempotency_key: str | None = Header(
+        default=None,
+        alias=idempotency.HEADER,
+        description=(
+            "Optional client retry key (issue #72). A retry with the same key "
+            "and body replays the original response instead of a second wake."
+        ),
+    ),
+    access: TenantAccess = Depends(
+        tenant_access(OperatorRole.readonly, ClientRole.client_operator)
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Wake an offline endpoint via Wake-on-LAN from same-site wake proxies.
+
+    Admission, in order: not visible -> 404; client role below
+    ``client_operator`` or global role below ``operator`` -> 403; then the
+    endpoint rules in :func:`app.core.wake.assess`, each with its own code. The
+    chosen proxies each get one ordinary signed ``wake_on_lan`` command. No
+    maintenance window or end-user consent applies: waking is not a power
+    operation on the proxy and powers on a machine nobody is using.
+    """
+    operator = access.operator
+    idem = idempotency.for_request(
+        request, operator, idempotency_key, body.model_dump(mode="json")
+    )
+    replay = await idem.replay(db)
+    if replay is not None:
+        return replay
+    target = await _wake_target(access, endpoint_id)
+    decision = authorize_command(operator, target, CommandKind.wake_on_lan)
+    if not decision.allowed:
+        await audit.record(
+            db,
+            action="command.authorization_denied",
+            actor=operator.email,
+            agent_id=target.id,
+            detail=decision_audit_detail(
+                decision, operator=operator, agent=target, kind=CommandKind.wake_on_lan
+            ),
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "wake_not_authorized"},
+        )
+
+    # Serialize wakes for one target: two concurrent clicks must not both see
+    # "nothing pending" and fan out twice. The row lock holds until commit.
+    await db.execute(select(Agent.id).where(Agent.id == target.id).with_for_update())
+    now = wake_core.utcnow()
+    assessment = await wake_core.assess(db, target, now)
+    if assessment.reason is not None:
+        # Commit any outcome assess() just settled before refusing.
+        await db.commit()
+        raise _wake_refusal(
+            assessment.reason,
+            assessment.pending if assessment.reason == "wake_already_pending" else None,
+        )
+
+    # Two-person authorization (issue #64), resolved against the target: the
+    # policy is about which endpoints may be woken, not which ones broadcast.
+    approval_request_id, emergency_override_id = await _apply_approval_policy(
+        db,
+        operator,
+        target,
+        CommandKind.wake_on_lan,
+        {},
+        body.approval_request_id,
+        now,
+        emergency_override_id=body.emergency_override_id,
+    )
+    if approval_request_id is not None:
+        await _spend_approval(db, approval_request_id, now)
+    if emergency_override_id is not None:
+        await _spend_emergency_override(db, emergency_override_id, now)
+    await idem.reserve(db)
+
+    # A proxy only needs to fire once, promptly; an envelope that outlives
+    # the no-response window would report on a wake already given up on.
+    expires_at = now + timedelta(seconds=max(60, settings.wake_no_response_seconds))
+    payload = {"mac_addresses": assessment.macs}
+    proxies = []
+    for proxy in assessment.proxies:
+        cmd = await _queue_signed_command(
+            db,
+            operator=operator,
+            agent=proxy,
+            kind=CommandKind.wake_on_lan,
+            payload=payload,
+            envelope_version=select_command_envelope_version(
+                proxy.command_envelope_versions or []
+            ),
+            now=now,
+            expires_at=expires_at,
+            approval_request_id=approval_request_id,
+            emergency_override_id=emergency_override_id,
+        )
+        proxies.append(
+            {"agent_id": proxy.id, "hostname": proxy.hostname, "command_id": cmd.id}
+        )
+
+    wake = WakeRequest(
+        id=str(uuid.uuid4()),
+        target_agent_id=target.id,
+        requested_by_operator_id=operator.id,
+        requested_by_email=operator.email,
+        status=WakeStatus.pending.value,
+        proxies=proxies,
+        mac_count=len(assessment.macs),
+        created_at=now,
+    )
+    db.add(wake)
+    await db.flush()
+    await access.record(
+        "wake.requested",
+        agent_id=target.id,
+        detail={
+            "wake_id": wake.id,
+            "target_agent_id": target.id,
+            "proxy_agent_ids": [item["agent_id"] for item in proxies],
+            "command_ids": [item["command_id"] for item in proxies],
+            "mac_count": wake.mac_count,
+        },
+    )
+    if idem.enabled:
+        await idem.complete(db, 201, WakeOut.model_validate(wake).model_dump_json())
+    return wake
+
+
 @router.get("/agents/{agent_id}", response_model=AgentOut)
 async def get_agent(
     agent_id: str,
@@ -1909,6 +2099,109 @@ async def _resolve_script_provenance(
             )
 
 
+async def _queue_signed_command(
+    db: AsyncSession,
+    *,
+    operator: Operator,
+    agent: Agent,
+    kind: CommandKind,
+    payload: dict,
+    envelope_version: str,
+    now: datetime,
+    expires_at: datetime,
+    script_version_id: str | None = None,
+    script_parameter_value_set_id: str | None = None,
+    approval_request_id: str | None = None,
+    emergency_override_id: str | None = None,
+) -> Command:
+    """Create, sign and audit one queued command whose gates have all passed.
+
+    Shared by the generic dispatcher and the wake endpoint (issue #369), so a
+    wake proxy's command is the same signed, nonce'd, expiring envelope with
+    the same ``command.dispatched`` audit as any other run.
+    """
+    key_id = active_signing_key().key_id if envelope_version == COMMAND_ENVELOPE_V3 else None
+    cmd = Command(
+        id=str(uuid.uuid4()),
+        agent_id=agent.id,
+        kind=kind,
+        payload=payload,
+        envelope_version=envelope_version,
+        schema_version=COMMAND_SCHEMA_VERSION,
+        issued_at=now,
+        nonce=generate_token(24),
+        signing_key_id=key_id,
+        status=CommandStatus.queued,
+        created_at=now,
+        expires_at=expires_at,
+        # Run provenance (issue #50): who dispatched and the script-library
+        # origin, recorded on the run row itself.
+        actor_email=operator.email,
+        actor_operator_id=operator.id,
+        script_version_id=script_version_id,
+        script_parameter_value_set_id=script_parameter_value_set_id,
+        # Execution binding (issue #64): the run carries the approval it spent.
+        approval_request_id=approval_request_id,
+        # Execution binding (issue #65): the run carries the override it spent.
+        emergency_override_id=emergency_override_id,
+    )
+    db.add(cmd)
+    await db.flush()  # persist before signing
+
+    cmd.signature = sign_command(
+        envelope_version=cmd.envelope_version,
+        schema_version=cmd.schema_version,
+        command_id=cmd.id,
+        agent_id=agent.id,
+        kind=kind.value,
+        payload=payload,
+        issued_at=format_command_time(cmd.issued_at),
+        expires_at=format_command_time(cmd.expires_at),
+        nonce=cmd.nonce,
+        signing_key_id=cmd.signing_key_id,
+    )
+    envelope_sha256 = hashlib.sha256(
+        canonical_command_bytes(
+            cmd.envelope_version,
+            cmd.schema_version,
+            cmd.id,
+            agent.id,
+            kind.value,
+            payload,
+            format_command_time(cmd.issued_at),
+            format_command_time(cmd.expires_at),
+            cmd.nonce,
+            cmd.signing_key_id,
+        )
+    ).hexdigest()
+
+    dispatch_event = await audit.record(
+        db,
+        action="command.dispatched",
+        actor=operator.email,
+        agent_id=agent.id,
+        detail={
+            "command_id": cmd.id,
+            "kind": kind.value,
+            "payload_keys": sorted(payload),
+            "envelope_version": cmd.envelope_version,
+            "schema_version": cmd.schema_version,
+            "issued_at": format_command_time(cmd.issued_at),
+            "expires_at": format_command_time(cmd.expires_at),
+            "nonce": cmd.nonce,
+            "signing_key_id": cmd.signing_key_id,
+            "envelope_sha256": envelope_sha256,
+            "script_version_id": cmd.script_version_id,
+            "script_parameter_value_set_id": cmd.script_parameter_value_set_id,
+        },
+    )
+    # Link the run to its place in the audit hash chain, then flush so the
+    # audit-event insert precedes the command update the FK depends on.
+    cmd.dispatch_audit_event_id = dispatch_event.id
+    await db.flush()
+    return cmd
+
+
 @router.post("/agents/{agent_id}/commands", response_model=CommandOut)
 async def dispatch_command(
     agent_id: str,
@@ -1972,6 +2265,17 @@ async def dispatch_command(
             detail={
                 "code": "agent_self_update_requires_release",
                 "hint": "POST /api/v1/agent-updates/releases/{release_id}/rollout",
+            },
+        )
+    if body.kind == CommandKind.wake_on_lan:
+        # A wake is addressed to the sleeping target and NodeLink chooses the
+        # proxies, records the wake and settles its outcome (issue #369). A raw
+        # wake_on_lan here would be an untracked broadcast for arbitrary MACs.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "wake_on_lan_requires_wake_request",
+                "hint": "POST /api/v1/endpoints/{endpoint_id}/wake",
             },
         )
     decision = authorize_command(operator, agent, body.kind)
@@ -2281,91 +2585,26 @@ async def dispatch_command(
         await _spend_approval(db, approval_request_id, now)
     if emergency_override_id is not None:
         await _spend_emergency_override(db, emergency_override_id, now)
-    key_id = active_signing_key().key_id if envelope_version == COMMAND_ENVELOPE_V3 else None
     expires_at = now + timedelta(seconds=body.ttl_seconds)
     if power_window_end is not None:
         expires_at = min(expires_at, power_window_end)
     # Every gate has passed: claim the idempotency key in the same transaction
     # that creates the command, so a refusal or crash never strands it.
     await idem.reserve(db)
-    cmd = Command(
-        id=str(uuid.uuid4()),
-        agent_id=agent_id,
+    cmd = await _queue_signed_command(
+        db,
+        operator=operator,
+        agent=agent,
         kind=body.kind,
         payload=body.payload,
         envelope_version=envelope_version,
-        schema_version=COMMAND_SCHEMA_VERSION,
-        issued_at=now,
-        nonce=generate_token(24),
-        signing_key_id=key_id,
-        status=CommandStatus.queued,
-        created_at=now,
+        now=now,
         expires_at=expires_at,
-        # Run provenance (issue #50): who dispatched and the script-library
-        # origin, recorded on the run row itself.
-        actor_email=operator.email,
-        actor_operator_id=operator.id,
         script_version_id=body.script_version_id,
         script_parameter_value_set_id=body.script_parameter_value_set_id,
-        # Execution binding (issue #64): the run carries the approval it spent.
         approval_request_id=approval_request_id,
-        # Execution binding (issue #65): the run carries the override it spent.
         emergency_override_id=emergency_override_id,
     )
-    db.add(cmd)
-    await db.flush()  # persist before signing
-
-    cmd.signature = sign_command(
-        envelope_version=cmd.envelope_version,
-        schema_version=cmd.schema_version,
-        command_id=cmd.id,
-        agent_id=agent_id,
-        kind=body.kind.value,
-        payload=body.payload,
-        issued_at=format_command_time(cmd.issued_at),
-        expires_at=format_command_time(cmd.expires_at),
-        nonce=cmd.nonce,
-        signing_key_id=cmd.signing_key_id,
-    )
-    envelope_sha256 = hashlib.sha256(
-        canonical_command_bytes(
-            cmd.envelope_version,
-            cmd.schema_version,
-            cmd.id,
-            agent_id,
-            body.kind.value,
-            body.payload,
-            format_command_time(cmd.issued_at),
-            format_command_time(cmd.expires_at),
-            cmd.nonce,
-            cmd.signing_key_id,
-        )
-    ).hexdigest()
-
-    dispatch_event = await audit.record(
-        db,
-        action="command.dispatched",
-        actor=operator.email,
-        agent_id=agent_id,
-        detail={
-            "command_id": cmd.id,
-            "kind": body.kind.value,
-            "payload_keys": sorted(body.payload),
-            "envelope_version": cmd.envelope_version,
-            "schema_version": cmd.schema_version,
-            "issued_at": format_command_time(cmd.issued_at),
-            "expires_at": format_command_time(cmd.expires_at),
-            "nonce": cmd.nonce,
-            "signing_key_id": cmd.signing_key_id,
-            "envelope_sha256": envelope_sha256,
-            "script_version_id": cmd.script_version_id,
-            "script_parameter_value_set_id": cmd.script_parameter_value_set_id,
-        },
-    )
-    # Link the run to its place in the audit hash chain, then flush so the
-    # audit-event insert precedes the command update the FK depends on.
-    cmd.dispatch_audit_event_id = dispatch_event.id
-    await db.flush()
     if idem.enabled:
         await idem.complete(db, 200, CommandOut.model_validate(cmd).model_dump_json())
     return cmd

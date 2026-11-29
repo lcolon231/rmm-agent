@@ -15,6 +15,7 @@ import { csvCell, endpointsHref, type EndpointsQuery, type EndpointStatusFilter 
 
 import { PageHeader, PageStack } from "./shell/page-header";
 import { Button, ButtonLink } from "./ui/button";
+import { WakeEndpointButton } from "./wake-endpoint-button";
 import { cx, focusRing } from "./ui/cx";
 import { DataTable, PrimaryCell, TableFooter, type Column } from "./ui/data-table";
 import { DefinitionList, Drawer } from "./ui/drawer";
@@ -149,6 +150,8 @@ function DeviceDrawer({ row, onClose, now }: { row: EndpointRow | null; onClose:
           <ButtonLink href={`${href}/commands`} icon={TerminalSquare}>
             Restart or run a command
           </ButtonLink>
+          {/* The list never shows revoked endpoints, so trust is active or quarantined; the server has the final say. */}
+          {item.status !== "online" ? <WakeEndpointButton endpointId={item.id} status={item.status} trustState="active" /> : null}
         </>
       }
     >

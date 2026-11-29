@@ -38,6 +38,7 @@ TYPED_KINDS = {
     CommandKind.scan_packages,
     CommandKind.list_services,
     CommandKind.list_processes,
+    CommandKind.wake_on_lan,
 }
 ADMIN_POLICY = {
     CommandKind.file_upload: "privileged_remediation",

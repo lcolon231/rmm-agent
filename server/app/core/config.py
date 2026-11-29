@@ -286,6 +286,14 @@ class Settings(BaseSettings):
     # Endpoint is flagged offline after this many missed heartbeats.
     offline_after_missed: int = 3
 
+    # --- Wake-on-LAN (issue #369) ---
+    # How many same-site wake proxies one wake is sent from, so a proxy on the
+    # wrong segment does not make the wake fail.
+    wake_proxy_count: int = 3
+    # A pending wake with no heartbeat from its target after this long reads
+    # as no_response.
+    wake_no_response_seconds: int = 300
+
     # --- Command concurrency and admission ---
     # Admission control: the maximum number of *outstanding* commands (queued,
     # dispatched, running, or result-pending — anything not in a terminal

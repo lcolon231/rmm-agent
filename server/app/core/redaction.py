@@ -410,6 +410,12 @@ AUDIT_DETAIL_SCHEMAS: dict[str, AuditDetailSchema] = {
         "success_code_override",
         "reboot_policy",
     ),
+    # Wake-on-LAN through same-site wake proxies (issue #369). Identifiers and
+    # a count only: the MACs themselves stay in the signed command payload.
+    "wake.requested": _schema(
+        "wake_id", "target_agent_id", "proxy_agent_ids", "command_ids", "mac_count",
+    ),
+    "wake.decided": _schema("wake_id", "target_agent_id", "status", "elapsed_seconds"),
     # Windows service control dispatch (issue #57): action, service, reason digest.
     "service_control.dispatched": _schema(
         "action",

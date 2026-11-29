@@ -48,6 +48,10 @@ class ScheduledTaskCreate(BaseModel):
             raise ValueError(
                 "power operations require live confirmation and cannot be scheduled tasks"
             )
+        if value == CommandKind.wake_on_lan:
+            # A wake targets an offline endpoint through proxies NodeLink picks
+            # at the moment of the wake (issue #369); scheduled wake is future work.
+            raise ValueError("wake_on_lan is dispatched by the wake endpoint, not a scheduled task")
         return value
 
 
