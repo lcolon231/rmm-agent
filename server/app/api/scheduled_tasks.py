@@ -2,6 +2,8 @@
 """FastAPI endpoints for recurring task scheduling (issue #49)."""
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
 from typing import Any
 
@@ -19,6 +21,7 @@ from app.core.tenant_scope import assert_agent_visible, assert_client_action
 from app.models.models import (
     Agent,
     ClientRole,
+    CommandKind,
     Operator,
     OperatorRole,
     ScheduleTargetType,
@@ -55,6 +58,62 @@ def _request_evidence(request: Request, operator: Operator) -> dict[str, Any]:
         "source_ip": client_ip(request),
         "user_agent": request.headers.get("user-agent", "")[:500] or None,
     }
+
+
+def _payload_digest(payload: dict[str, Any]) -> str:
+    """SHA-256 of the payload's canonical JSON, so the audit log can show a
+    payload changed without ever holding the script itself."""
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+async def _require_schedulable_script(
+    db: AsyncSession,
+    script_version_id: str,
+    *,
+    kind: CommandKind,
+    payload: dict[str, Any],
+) -> None:
+    """Refuse a schedule whose cited library version may not run unattended."""
+    script_version = await db.get(ScriptVersion, script_version_id)
+    if script_version is None:
+        raise HTTPException(
+            status_code=400, detail={"code": "script_version_not_found"}
+        )
+    try:
+        await community_trust.check_run_definition(
+            db, script_version, kind=kind, payload=payload
+        )
+    except community_trust.CommunityRefusal as refusal:
+        raise HTTPException(
+            status_code=409, detail={"code": refusal.code}
+        ) from refusal
+    # Unattended runs execute only reviewed code: the pinned version must
+    # carry an approval and its script must not be retired (issue #358).
+    review = (
+        await db.execute(
+            select(ScriptVersionReview).where(
+                ScriptVersionReview.script_version_id == script_version.id
+            )
+        )
+    ).scalar_one_or_none()
+    item = await db.get(ScriptLibraryItem, script_version.script_id)
+    if (
+        review is None
+        or review.state != ScriptReviewState.approved
+        or item is None
+        or item.deprecated_at is not None
+    ):
+        raise HTTPException(
+            status_code=409, detail={"code": "script_version_not_approved"}
+        )
+    # The approval covers the version's bytes, so the schedule must carry
+    # exactly those bytes (issue #383). Interim until the server supplies a
+    # library run's content itself (ADR-0004).
+    if payload.get("script") != script_version.content:
+        raise HTTPException(
+            status_code=409, detail={"code": "script_content_mismatch"}
+        )
 
 
 @router.get("", response_model=ScheduledTaskListOut)
@@ -141,38 +200,9 @@ async def create_scheduled_task(
         )
 
     if body.script_version_id is not None:
-        script_version = await db.get(ScriptVersion, body.script_version_id)
-        if script_version is None:
-            raise HTTPException(
-                status_code=400, detail={"code": "script_version_not_found"}
-            )
-        try:
-            await community_trust.check_run_definition(
-                db, script_version, kind=body.kind, payload=body.payload
-            )
-        except community_trust.CommunityRefusal as refusal:
-            raise HTTPException(
-                status_code=409, detail={"code": refusal.code}
-            ) from refusal
-        # Unattended runs execute only reviewed code: the pinned version must
-        # carry an approval and its script must not be retired (issue #358).
-        review = (
-            await db.execute(
-                select(ScriptVersionReview).where(
-                    ScriptVersionReview.script_version_id == script_version.id
-                )
-            )
-        ).scalar_one_or_none()
-        item = await db.get(ScriptLibraryItem, script_version.script_id)
-        if (
-            review is None
-            or review.state != ScriptReviewState.approved
-            or item is None
-            or item.deprecated_at is not None
-        ):
-            raise HTTPException(
-                status_code=409, detail={"code": "script_version_not_approved"}
-            )
+        await _require_schedulable_script(
+            db, body.script_version_id, kind=body.kind, payload=body.payload
+        )
 
     now = _now()
     try:
@@ -263,6 +293,19 @@ async def update_scheduled_task(
             detail=f"Scheduled task {task_id} not found",
         )
 
+    # Checked before any field changes, so a refused update leaves the task as
+    # it was. A new payload must clear the same gate a new schedule does.
+    payload_changed = body.payload is not None and body.payload != task.payload
+    if (
+        body.payload is not None
+        and payload_changed
+        and task.script_version_id is not None
+    ):
+        await _require_schedulable_script(
+            db, task.script_version_id, kind=task.kind, payload=body.payload
+        )
+
+    previous_payload_sha256 = _payload_digest(task.payload)
     now = _now()
     if body.name is not None:
         task.name = body.name
@@ -301,6 +344,9 @@ async def update_scheduled_task(
         "name": task.name,
         "enabled": task.enabled,
         "next_run_at": task.next_run_at.isoformat(),
+        "payload_changed": payload_changed,
+        "previous_payload_sha256": previous_payload_sha256,
+        "payload_sha256": _payload_digest(task.payload),
     })
     await audit.record(
         db,
