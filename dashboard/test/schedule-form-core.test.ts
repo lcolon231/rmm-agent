@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { schedulableScripts, siteOptionGroups } from "../src/lib/schedule-form-core.ts";
+import { cronToWords, DEFAULT_RECURRENCE, recurrenceToCron, schedulableScripts, siteOptionGroups } from "../src/lib/schedule-form-core.ts";
 import type { ScriptItem, ScriptParameter } from "../src/lib/script-library-core.ts";
 
 function script(id: string, overrides: {
@@ -58,4 +58,38 @@ test("site options are grouped by client and labelled Client — Site", () => {
     { client: "Acme", options: [{ id: "s1", label: "Acme — HQ" }, { id: "s2", label: "Acme — Lab" }] },
     { client: "Globex", options: [{ id: "s3", label: "Globex — HQ" }] },
   ]);
+});
+
+test("recurrenceToCron turns each frequency into a five-field cron expression", () => {
+  const base = { ...DEFAULT_RECURRENCE, time: "09:05" };
+  assert.equal(recurrenceToCron({ ...base, frequency: "daily" }), "5 9 * * *");
+  assert.equal(recurrenceToCron({ ...base, frequency: "weekly", weekday: 0 }), "5 9 * * 0");
+  assert.equal(recurrenceToCron({ ...base, frequency: "monthly", dayOfMonth: 28 }), "5 9 28 * *");
+  assert.equal(recurrenceToCron({ ...base, frequency: "yearly", month: 12, dayOfMonth: 31 }), "5 9 31 12 *");
+});
+
+test("recurrenceToCron refuses a missing time or a day that would skip runs", () => {
+  assert.equal(recurrenceToCron({ ...DEFAULT_RECURRENCE, time: "" }), null);
+  assert.equal(recurrenceToCron({ ...DEFAULT_RECURRENCE, time: "24:00" }), null);
+  assert.equal(recurrenceToCron({ ...DEFAULT_RECURRENCE, frequency: "weekly", weekday: 7 }), null);
+  assert.equal(recurrenceToCron({ ...DEFAULT_RECURRENCE, frequency: "monthly", dayOfMonth: 31 }), null);
+  assert.equal(recurrenceToCron({ ...DEFAULT_RECURRENCE, frequency: "yearly", month: 2, dayOfMonth: 29 }), null);
+  assert.equal(recurrenceToCron({ ...DEFAULT_RECURRENCE, frequency: "yearly", month: 4, dayOfMonth: 31 }), null);
+});
+
+test("cronToWords describes every shape the drawer builds, and the old hourly default", () => {
+  assert.equal(cronToWords("5 9 * * *"), "Daily at 09:05");
+  assert.equal(cronToWords("0 14 * * 1"), "Weekly on Monday at 14:00");
+  assert.equal(cronToWords("30 6 15 * *"), "Monthly on day 15 at 06:30");
+  assert.equal(cronToWords("0 0 31 12 *"), "Yearly on December 31 at 00:00");
+  assert.equal(cronToWords("0 * * * *"), "Hourly at :00");
+  for (const r of [DEFAULT_RECURRENCE, { ...DEFAULT_RECURRENCE, frequency: "yearly" as const, month: 7, dayOfMonth: 4 }]) {
+    assert.notEqual(cronToWords(recurrenceToCron(r)!), null);
+  }
+});
+
+test("cronToWords leaves shapes it cannot describe to the raw cron", () => {
+  for (const cron of ["*/15 * * * *", "0 9 * * 1-5", "0 9 1,15 * *", "0 9 * * MON", "0 9 1 * 1", "0 24 * * *", "0 9 * *", "* 9 * * *"]) {
+    assert.equal(cronToWords(cron), null, cron);
+  }
 });

@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { scheduleLastResult } from "@/lib/automation-presentation-core";
 import type { OperatorRole } from "@/lib/script-library-core";
-import { NO_SCHEDULE_SOURCES, scheduleDisplayNames, type ScheduleSources } from "@/lib/schedule-form-core";
+import { cronToWords, NO_SCHEDULE_SOURCES, scheduleDisplayNames, type ScheduleSources } from "@/lib/schedule-form-core";
 import { formatScheduleDateTime, type ScheduledTaskItem, type ScheduledTaskListData } from "@/lib/scheduled-tasks-core";
 
 import { PageHeader, PageStack } from "../shell/page-header";
@@ -57,6 +57,11 @@ function StateBadge({ task }: { task: ScheduledTaskItem }) {
   return task.enabled ? <StatusBadge tone="ok">Active</StatusBadge> : <StatusBadge tone="off">Paused</StatusBadge>;
 }
 
+/** A schedule's cron in words; a shape the drawer does not build stays as raw cron. */
+function Recurrence({ cron }: { cron: string }) {
+  return <>{cronToWords(cron) ?? <span className="font-(family-name:--font-data) text-[13px] font-normal">{cron}</span>}</>;
+}
+
 function ScheduleDrawer({ task, canChange, names, onClose }: { task: ScheduledTaskItem | null; canChange: boolean; names: DisplayNames; onClose: () => void }) {
   if (!task) return null;
   const last = scheduleLastResult(task.last_status);
@@ -73,7 +78,7 @@ function ScheduleDrawer({ task, canChange, names, onClose }: { task: ScheduledTa
       <div><StateBadge task={task} /></div>
       <DefinitionList
         items={[
-          { term: "When it runs", value: <span><span className="font-(family-name:--font-data) text-[13px]">{task.cron_expression}</span> · {task.timezone}</span> },
+          { term: "When it runs", value: <span><Recurrence cron={task.cron_expression} /> · {task.timezone}</span> },
           { term: "Next run", value: task.enabled ? formatScheduleDateTime(task.next_run_at) : "Not while paused" },
           { term: "Last run", value: formatScheduleDateTime(task.last_run_at, "Never") },
           { term: "Last result", value: last.text },
@@ -107,7 +112,7 @@ export function SchedulesView({ schedules, role, sources = NO_SCHEDULE_SOURCES }
 
   const columns: Column<ScheduledTaskItem>[] = [
     { key: "name", header: "Schedule", cell: (task) => <PrimaryCell title={task.name} sub={task.description ?? undefined} /> },
-    { key: "when", header: "When it runs", cell: (task) => <PrimaryCell title={<span className="font-(family-name:--font-data) text-[13px] font-normal">{task.cron_expression}</span>} sub={task.timezone} /> },
+    { key: "when", header: "When it runs", cell: (task) => <PrimaryCell title={<span className="font-normal"><Recurrence cron={task.cron_expression} /></span>} sub={task.timezone} /> },
     {
       key: "kind",
       header: "Kind",
