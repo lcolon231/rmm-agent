@@ -76,6 +76,40 @@ class InstallerContractTests(unittest.TestCase):
         self.assertEqual(source.count('Type: files; Name: "{app}\\identity.json"'), 1)
         self.assertEqual(source.count('Type: files; Name: "{app}\\config.json"'), 1)
 
+    def test_running_trays_are_stopped_before_files_are_replaced(self) -> None:
+        """An upgrade or uninstall must not stall on a running tray (issue #396).
+
+        The tray never answers Restart Manager, so the installer stops it with
+        the *new* release binary from {tmp} (the installed one may predate the
+        verb), inside PrepareToInstall, which runs before [Files] and fails
+        closed. Uninstall stops it before deleting the directory.
+        """
+        source = INSTALLER.read_text(encoding="utf-8")
+
+        self.assertIn("Params := 'stop-trays -dir \"' + ExpandConstant('{app}') + '\"';", source)
+        self.assertIn("Exe := ExpandConstant('{tmp}\\{#UpgradeValidatorExe}');", source)
+        prepare = source[source.index("function PrepareToInstall"):]
+        prepare = prepare[: prepare.index("\nend;")]
+        self.assertIn("if not StopRunningTrays then", prepare)
+        self.assertIn("A running NodeLink Support tray could not be closed", prepare)
+        # The blocked-mode gate still returns before anything is stopped.
+        self.assertLess(prepare.index("InstallModeBlocked then"), prepare.index("StopRunningTrays"))
+
+        uninstall_run = source[source.index("[UninstallRun]"):source.index("[UninstallDelete]")]
+        self.assertLess(
+            uninstall_run.index('Parameters: "stop-trays -dir ""{app}"""'),
+            uninstall_run.index('Parameters: "uninstall"'),
+        )
+
+    def test_interactive_upgrade_relaunches_the_tray_as_the_original_user(self) -> None:
+        source = INSTALLER.read_text(encoding="utf-8")
+
+        relaunch = source[source.index("procedure RelaunchTray;"):]
+        relaunch = relaunch[: relaunch.index("\nend;")]
+        self.assertIn("if (not TraysStopped) or WizardSilent then", relaunch)
+        self.assertIn("ExecAsOriginalUser(ExpandConstant('{app}\\rmm-agent-tray.exe'), 'tray'", relaunch)
+        self.assertIn("RelaunchTray;", source[source.index("procedure CurStepChanged"):])
+
     def test_upgrade_ui_is_distinct_from_fresh_enrollment(self) -> None:
         source = INSTALLER.read_text(encoding="utf-8")
 

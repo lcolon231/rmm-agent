@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -107,5 +108,39 @@ func TestVersionSubcommandReportsUnstampedBuildsWithoutExpect(t *testing.T) {
 	}
 	if strings.TrimSpace(out.String()) != unstampedVersion {
 		t.Fatalf("version stdout = %q", out.String())
+	}
+}
+
+func TestRunStopTrays(t *testing.T) {
+	var gotDir string
+	ok := func(dir string) (int, error) { gotDir = dir; return 2, nil }
+
+	var out, errOut bytes.Buffer
+	if code := runStopTrays([]string{"-dir", `C:\NodeLink`}, ok, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	if gotDir != `C:\NodeLink` || strings.TrimSpace(out.String()) != "stop-trays: stopped 2" {
+		t.Fatalf("dir %q, stdout %q", gotDir, out.String())
+	}
+
+	failing := func(string) (int, error) { return 1, errors.New("pid 7: access denied") }
+	out.Reset()
+	errOut.Reset()
+	if code := runStopTrays([]string{"-dir", `C:\NodeLink`}, failing, &out, &errOut); code != 1 {
+		t.Fatalf("failure exit %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "stopped 1, failed: pid 7: access denied") {
+		t.Fatalf("failure stderr %q", errOut.String())
+	}
+
+	called := false
+	never := func(string) (int, error) { called = true; return 0, nil }
+	for _, args := range [][]string{nil, {"-dir", ""}, {"-dir", `C:\a`, "extra"}, {"-bogus"}} {
+		if code := runStopTrays(args, never, &out, &errOut); code != 2 {
+			t.Fatalf("args %q: exit %d, want 2", args, code)
+		}
+	}
+	if called {
+		t.Fatal("stop ran on a usage error")
 	}
 }

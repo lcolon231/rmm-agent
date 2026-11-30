@@ -11,7 +11,21 @@ cleared, so this file lists only what no manifest carries yet.
 
 ## Pending
 
-Nothing yet.
+- **Upgrading over a running NodeLink Support tray no longer stalls (#396).**
+  Upgrades from v0.1.12 and v0.1.13 stopped at the Inno Setup "Setup was unable
+  to automatically close all applications" dialog, because nothing stopped
+  `rmm-agent-tray.exe` and the tray ignores Restart Manager. The installer now
+  stops every tray running from the install directory, in all sessions, with
+  the new release binary's `stop-trays` verb before replacing files, and
+  refuses with a clear message (changing nothing) if one cannot be stopped.
+  Uninstall stops trays too. An interactive upgrade relaunches the tray for the
+  user who ran setup; a silent upgrade does not, and the tray returns at the
+  next logon. The fix lives in the new installer, so upgrading *to* the next tag
+  from v0.1.12 or v0.1.13 needs no manual step. **v0.1.13 workaround:** before
+  running the v0.1.13 installer, end `rmm-agent-tray.exe` in every session, then
+  sign out and back in (or open NodeLink Support from the Start menu) afterwards.
+  The agent gains one CLI verb, `stop-trays -dir DIR`; no protocol, command kind,
+  or migration changes.
 
 ## Carried
 

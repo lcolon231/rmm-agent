@@ -60,6 +60,12 @@ The clean-VM validation runbook for this flow is
    **upgrade mode**, skips all token handling, and preserves both files. An
    inconsistent existing identity/config pair is blocked before setup changes
    the service or binary.
+   Before replacing files, setup stops every NodeLink Support tray running from
+   the install directory, in all sessions, using the new release binary
+   (`stop-trays`, issue #396); the tray does not answer Restart Manager. If a
+   tray cannot be stopped, setup refuses before changing anything. After an
+   interactive upgrade it relaunches the tray for the user who ran setup; after
+   a silent one the tray returns at the next logon. Uninstall stops trays too.
 4. On a fresh install, obtains the one-time **enrollment token** from (in order)
    a `/TOKEN=` argument, a bundled `nodelink-enroll.token` sidecar, or an
    interactive prompt, then writes `config.json` with the fixed production

@@ -13,7 +13,11 @@
 #                         with no token, leaves identity.json and config.json
 #                         byte-identical, replaces the binary, and the service
 #                         restarts on the preserved identity.
-#   4. uninstall        - removes the service and the runtime files.
+#                         It runs while a NodeLink Support tray from the install
+#                         dir is running (issue #396): the tray is stopped and
+#                         replaced, and a same-named process elsewhere survives.
+#   4. uninstall        - with a tray running again, removes the service, the
+#                         runtime files, and the tray binary.
 #
 # Both installers must be compiled with /DProductionServerURL pointing at an
 # unreachable host (CI uses https://nodelink-ci.invalid) so the service that
@@ -64,6 +68,24 @@ function Invoke-Setup([string] $Setup, [string[]] $Extra = @()) {
         if (Test-Path $log) { Get-Content $log -Tail 40 | ForEach-Object { Write-Host $_ } }
         Fail "installer exited $($p.ExitCode)"
     }
+}
+
+$trayPath = Join-Path $dir 'rmm-agent-tray.exe'
+
+# Start the installed tray the way the Startup shortcut does, and confirm it
+# stays up holding its image open.
+function Start-InstalledTray {
+    $p = Start-Process -FilePath $trayPath -ArgumentList 'tray' -PassThru
+    Start-Sleep -Seconds 2
+    if ($p.HasExited) { Fail "installed tray exited at launch (code $($p.ExitCode))" }
+    Write-Host "  ok: tray running from the install dir (pid $($p.Id))"
+    return $p
+}
+
+# Tray processes whose image is the install dir's rmm-agent-tray.exe.
+function Get-InstalledTrays {
+    @(Get-CimInstance Win32_Process -Filter "Name = 'rmm-agent-tray.exe'" |
+        Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $trayPath) })
 }
 
 function Read-Config {
@@ -195,10 +217,31 @@ $before = @{
 }
 Write-Host "  ok: enrolled state for agent $agentId"
 
-Write-Host "`n== upgrade in place with a newer build, no token =="
+Write-Host "`n== start the installed tray and a same-named decoy (issue #396) =="
+$tray = Start-InstalledTray
+# A long-running process named rmm-agent-tray.exe outside the install dir. The
+# upgrade must leave it alone.
+$decoyDir = Join-Path $work 'decoy'
+New-Item -ItemType Directory -Force -Path $decoyDir | Out-Null
+$decoyExe = Join-Path $decoyDir 'rmm-agent-tray.exe'
+Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $decoyExe -Force
+$decoy = Start-Process -FilePath $decoyExe -ArgumentList '-n', '600', '127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+if ($decoy.HasExited) { Fail 'decoy process exited at launch' }
+
+Write-Host "`n== upgrade in place with a newer build, no token, tray running =="
 $v2Source = Split-Path -Parent (Resolve-Path $SetupV2)
 if (Test-Path (Join-Path $v2Source $SidecarName)) { Fail "unexpected $SidecarName beside $SetupV2" }
 Invoke-Setup $SetupV2
+if (-not $tray.WaitForExit(5000)) { Fail 'the install-dir tray was not stopped by the upgrade' }
+if ((Get-InstalledTrays).Count -ne 0) { Fail 'a tray from the install dir is still running after a silent upgrade' }
+Write-Host '  ok: the running tray was stopped, and a silent upgrade does not relaunch it'
+if ($decoy.HasExited) { Fail 'the upgrade stopped a same-named process outside the install dir' }
+Stop-Process -Id $decoy.Id -Force
+Write-Host '  ok: the same-named process outside the install dir was left running'
+$p = Start-Process -FilePath $trayPath -ArgumentList "version -expect $V2Version" -Wait -PassThru -NoNewWindow
+if ($p.ExitCode -ne 0) { Fail "installed tray binary does not report $V2Version" }
+Write-Host "  ok: installed tray binary was replaced and reports $V2Version"
 foreach ($name in 'config', 'identity') {
     $path = if ($name -eq 'config') { $configPath } else { $identityPath }
     if (-not (Test-Path $path)) { Fail "$name file removed by the upgrade" }
@@ -219,12 +262,16 @@ Start-Sleep -Seconds 3
 Assert-Running
 Write-Host '  ok: upgraded service loaded the preserved identity'
 
-Write-Host "`n== silent uninstall =="
+Write-Host "`n== silent uninstall, tray running =="
+$tray = Start-InstalledTray
 $unins = Join-Path $dir 'unins000.exe'
 if (-not (Test-Path $unins)) { Fail "uninstaller missing at $unins" }
 $u = Start-Process -FilePath $unins -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 if ($u.ExitCode -ne 0) { Fail "uninstaller exited $($u.ExitCode)" }
 Start-Sleep -Seconds 2
+if (-not $tray.HasExited) { Fail 'the tray is still running after uninstall' }
+if (Test-Path $trayPath) { Fail 'rmm-agent-tray.exe left behind after uninstall' }
+Write-Host '  ok: the tray was stopped and its binary removed'
 if ($null -ne (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) { Fail 'service still present after uninstall' }
 foreach ($path in $configPath, $identityPath) {
     if (Test-Path $path) { Fail "$(Split-Path -Leaf $path) left behind after uninstall" }
