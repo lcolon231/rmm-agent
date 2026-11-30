@@ -4,8 +4,8 @@ import { CircleAlert, Clock, HardDrive, Layers, ListX } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { InventorySectionCard } from "@/components/endpoint/inventory-section-card";
-import { EndpointSectionHeader, Notice, PageFailure, Panel } from "@/components/endpoint/section-header";
+import { InventoryGroupCard } from "@/components/endpoint/inventory-group-card";
+import { EndpointSectionHeader, Notice, PageFailure } from "@/components/endpoint/section-header";
 import { PageStack } from "@/components/shell/page-header";
 import { cardClass, StatRow, StatTile } from "@/components/ui/stat-tile";
 import { EmptyState } from "@/components/ui/states";
@@ -17,6 +17,7 @@ import {
   type InventoryRecord,
 } from "@/lib/inventory-core";
 import { getEndpointInventory } from "@/lib/inventory";
+import { groupInventory } from "@/lib/inventory-summary-core";
 import { getDashboardSession } from "@/lib/dashboard-session";
 import { getEndpointDetail, type EndpointDetailData } from "@/lib/endpoint-detail";
 import { NodelinkApiError } from "@/lib/nodelink-api";
@@ -78,6 +79,15 @@ export default async function EndpointInventoryPage({
   const renderedAt = Date.now();
   const canDispatch = session.operator.role === "operator" || session.operator.role === "admin";
 
+  // Windows Updates has its own install workflow below; it only joins the
+  // Software card when its payload cannot drive that view.
+  const updatesSection = inventory.sections.find((section) => section.section === "windows_updates");
+  const updatesView = updatesSection ? windowsUpdatesFromUnknown(updatesSection.payload) : null;
+  const groups = groupInventory(
+    updatesView ? inventory.sections.filter((section) => section !== updatesSection) : inventory.sections,
+    inventory.missing_sections,
+  );
+
   return (
     <PageStack>
       <EndpointSectionHeader
@@ -115,39 +125,23 @@ export default async function EndpointInventoryPage({
           />
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,420px),1fr))] items-start gap-6">
-          {inventory.sections.map((section) => {
-            if (section.section === "windows_updates") {
-              const view = windowsUpdatesFromUnknown(section.payload);
-              if (view) {
-                return (
-                  <div className="col-span-full min-w-0" key={section.id}>
-                    <WindowsUpdateInstallation
-                      canDispatch={canDispatch}
-                      endpointId={endpointId}
-                      hostname={endpoint.hostname}
-                      isStale={windowsUpdateScanIsStale(view.scanned_at, renderedAt)}
-                      sectionStatus={section.status}
-                      trusted={endpoint.trust_state === "active"}
-                      view={view}
-                    />
-                  </div>
-                );
-              }
-            }
-            return <InventorySectionCard endpointId={endpointId} key={section.id} section={section} />;
-          })}
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
+          {groups.map((group) => (
+            <InventoryGroupCard endpointId={endpointId} group={group} key={group.id} />
+          ))}
         </div>
       )}
 
-      {inventory.missing_sections.length > 0 ? (
-        <Panel
-          title={`Never reported: ${inventory.missing_sections.length} section${inventory.missing_sections.length === 1 ? "" : "s"}`}
-        >
-          <p className="m-0 px-5 py-4 text-sm text-(--slate)">
-            {inventory.missing_sections.map(sectionLabel).join(", ")}. These are named rather than hidden so a gap in coverage is visible instead of looking like the section does not exist.
-          </p>
-        </Panel>
+      {updatesSection && updatesView ? (
+        <WindowsUpdateInstallation
+          canDispatch={canDispatch}
+          endpointId={endpointId}
+          hostname={endpoint.hostname}
+          isStale={windowsUpdateScanIsStale(updatesView.scanned_at, renderedAt)}
+          sectionStatus={updatesSection.status}
+          trusted={endpoint.trust_state === "active"}
+          view={updatesView}
+        />
       ) : null}
     </PageStack>
   );

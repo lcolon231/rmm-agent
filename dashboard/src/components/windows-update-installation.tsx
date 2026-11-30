@@ -36,7 +36,7 @@ import {
   type WindowsUpdatesView,
 } from "@/lib/windows-updates-core";
 
-import { InventoryStatus } from "./endpoint/inventory-section-card";
+import { InventoryStatus } from "./endpoint/inventory-section-detail";
 import { inlineLink, monoText, Notice, Panel } from "./endpoint/section-header";
 import { Button } from "./ui/button";
 import { cx, focusRing } from "./ui/cx";
