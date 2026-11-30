@@ -116,9 +116,11 @@ async def tenancy():
         task_b_site = _task("B site task", ScheduleTargetType.site, site_b.id)
         # Its agent is gone: the task has no client any more.
         task_orphan = _task("Orphan task", ScheduleTargetType.agent, "gone-agent")
-        db.add_all([
-            task_a_agent, task_a_site, task_b_agent, task_b_site, task_orphan,
-        ])
+        tasks = [task_a_agent, task_a_site, task_b_agent, task_b_site, task_orphan]
+        for task in tasks:
+            # A fire runs as its creator (issue #384); op_a may run scan_updates.
+            task.created_by_operator_id = op_a.id
+        db.add_all(tasks)
 
         db.add_all([
             OperatorClientMembership(

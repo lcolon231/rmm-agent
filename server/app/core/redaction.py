@@ -973,6 +973,15 @@ AUDIT_DETAIL_SCHEMAS: dict[str, AuditDetailSchema] = {
         "required_approvals",
         digest_fields=("scheduled_task_name",),
     ),
+    # A fire refused because the task's creator, as they stand now, may not run
+    # its kind on this agent: scope revoked, role demoted, or creator gone.
+    "scheduled_task.authorization_refused": _schema(
+        "scheduled_task_id",
+        "agent_id",
+        "kind",
+        "policy",
+        "reason",
+    ),
     "command_detail.viewed": _schema("command_id", "status"),
     "command_detail.access_denied": _schema(
         "command_id", "kind", "operator_role", "reason"

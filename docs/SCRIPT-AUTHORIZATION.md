@@ -65,6 +65,25 @@ The endpoint-detail API reports `script_execution_allowed` for the signed-in
 operator and that endpoint. The dashboard uses this to hide arbitrary script
 choices, but the FastAPI dispatch route is the security boundary.
 
+## Scheduled tasks
+
+A schedule is held to the same rule twice (issue #384).
+
+At create, the operator must be allowed to dispatch the kind to the target by
+hand. For a site target, a `global` or matching `site` scope is required. An
+`agent` scope covers that one agent and never a whole site, because agents that
+join the site later would be covered too. A refusal returns 403
+(`script_execution_not_authorized`, or `command_role_not_authorized` for an
+admin-only typed kind) and writes `command.authorization_denied`.
+
+Each fire re-checks the creator's current role and scope for each target agent,
+because every run is signed in the creator's name. When a scope is revoked or
+narrowed, or the creator is demoted, disabled or deleted, the scheduler skips
+the affected agents. It writes `scheduled_task.authorization_refused` for each
+skipped agent, and when nothing ran, the task's `last_status` becomes
+`authorization_refused`. To keep a schedule running after its creator leaves,
+recreate it under an operator who holds the scope.
+
 ## Fail-closed behavior and audit evidence
 
 Authorization runs after the target agent is resolved but before an envelope is

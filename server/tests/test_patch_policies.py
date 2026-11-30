@@ -338,6 +338,15 @@ async def test_reboot_evidence_injected_only_for_capable_agent(client):
         assert len(authorized) == 1 and authorized[0].detail["reboot_policy"] == "if_required"
 
 
+async def _patch_operator_id(db) -> str:
+    """The operator a scheduled install runs as (issue #384)."""
+    return (
+        await db.execute(
+            select(Operator.id).where(Operator.email == "patch-op@nodelink.test")
+        )
+    ).scalar_one()
+
+
 @pytest.mark.asyncio
 async def test_scheduler_applies_patch_gate(client):
     op = await auth(client)
@@ -364,9 +373,11 @@ async def test_scheduler_applies_patch_gate(client):
             concurrency_policy=ScheduleConcurrencyPolicy.skip,
             misfire_policy=ScheduleMisfirePolicy.run_once,
             next_run_at=now - timedelta(minutes=5),
+            created_by_operator_id=creator_id,
         )
 
     async with AsyncSessionLocal() as db:
+        creator_id = await _patch_operator_id(db)
         db.add(install_task(agent_id))
         await db.commit()
         await dispatch_scheduled_tasks_once(db, now=now)
@@ -396,6 +407,7 @@ async def test_scheduler_gate_blocks_outside_required_window(client):
             concurrency_policy=ScheduleConcurrencyPolicy.skip,
             misfire_policy=ScheduleMisfirePolicy.run_once,
             next_run_at=now - timedelta(minutes=5),
+            created_by_operator_id=await _patch_operator_id(db),
         ))
         await db.commit()
         await dispatch_scheduled_tasks_once(db, now=now)

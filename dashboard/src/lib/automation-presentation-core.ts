@@ -64,6 +64,8 @@ export function scheduleLastResult(lastStatus: string | null): { text: string; a
       return { text: "Sent to devices", attention: false };
     case "approval_required":
       return { text: "Not sent: needs approval", attention: true };
+    case "authorization_refused":
+      return { text: "Not sent: its creator may no longer run it", attention: true };
     case "skipped":
       return { text: "Not sent: skipped", attention: true };
     case "misfire_skipped":

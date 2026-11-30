@@ -33,6 +33,29 @@ def authorize_command(
     kind: CommandKind,
 ) -> CommandAuthorizationDecision:
     """Return the deterministic role + explicit-scope authorization decision."""
+    return _authorize(operator, kind, site_id=agent.site_id, agent_id=agent.id)
+
+
+def authorize_site_command(
+    operator: Operator,
+    site_id: str,
+    kind: CommandKind,
+) -> CommandAuthorizationDecision:
+    """The same decision for a whole site as the target, e.g. a site schedule.
+
+    An agent scope never covers a site: it grants one endpoint, not every
+    endpoint that may join the site later.
+    """
+    return _authorize(operator, kind, site_id=site_id, agent_id=None)
+
+
+def _authorize(
+    operator: Operator,
+    kind: CommandKind,
+    *,
+    site_id: str,
+    agent_id: str | None,
+) -> CommandAuthorizationDecision:
     if operator.role == OperatorRole.readonly:
         return CommandAuthorizationDecision(
             allowed=False,
@@ -131,8 +154,12 @@ def authorize_command(
 
     matches = (
         scope == ScriptExecutionScope.global_
-        or (scope == ScriptExecutionScope.site and scope_id == agent.site_id)
-        or (scope == ScriptExecutionScope.agent and scope_id == agent.id)
+        or (scope == ScriptExecutionScope.site and scope_id == site_id)
+        or (
+            scope == ScriptExecutionScope.agent
+            and agent_id is not None
+            and scope_id == agent_id
+        )
     )
     return CommandAuthorizationDecision(
         allowed=matches,
@@ -151,15 +178,19 @@ def decision_audit_detail(
     decision: CommandAuthorizationDecision,
     *,
     operator: Operator,
-    agent: Agent,
+    agent: Agent | None = None,
+    site_id: str | None = None,
     kind: CommandKind,
 ) -> dict:
-    """Safe accountable metadata for allow/deny events; never includes payload."""
+    """Safe accountable metadata for allow/deny events; never includes payload.
+
+    Pass the target ``agent``, or ``site_id`` alone for a whole-site target.
+    """
     return {
         "operator_id": operator.id,
         "operator_role": operator.role.value,
         "kind": kind.value,
-        "site_id": agent.site_id,
+        "site_id": agent.site_id if agent is not None else site_id,
         "policy": decision.policy,
         "reason": decision.reason,
         "permission_scope": (

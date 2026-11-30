@@ -692,6 +692,11 @@ async def test_scheduled_task_is_still_refused_while_an_override_is_open(client)
                 concurrency_policy=ScheduleConcurrencyPolicy.skip,
                 misfire_policy=ScheduleMisfirePolicy.run_once,
                 created_by_email=ACTIVATOR,
+                created_by_operator_id=(
+                    await db.execute(
+                        select(Operator.id).where(Operator.email == ACTIVATOR)
+                    )
+                ).scalar_one(),
             )
         )
         await db.commit()

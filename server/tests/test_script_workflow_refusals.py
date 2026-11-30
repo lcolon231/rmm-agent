@@ -36,7 +36,13 @@ from app.core.config import settings  # noqa: E402
 from app.core.database import AsyncSessionLocal, Base, engine  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models.models import Client, Operator, OperatorRole, Site  # noqa: E402
+from app.models.models import (  # noqa: E402
+    Client,
+    Operator,
+    OperatorRole,
+    ScriptExecutionScope,
+    Site,
+)
 
 ADMIN = "refusal-admin@nodelink.test"
 ADMIN_LOGIN = "admin-password"
@@ -64,6 +70,8 @@ async def client(monkeypatch):
                 password_hash=hash_password(ADMIN_LOGIN),
                 role=OperatorRole.admin,
                 is_platform_admin=True,
+                # Scheduling a script needs a script scope (issue #384).
+                script_execution_scope=ScriptExecutionScope.global_,
             )
         )
         await db.commit()

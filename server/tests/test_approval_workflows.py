@@ -1050,6 +1050,11 @@ async def test_scheduled_task_under_policy_is_refused(client):
                 concurrency_policy=ScheduleConcurrencyPolicy.skip,
                 misfire_policy=ScheduleMisfirePolicy.run_once,
                 created_by_email=REQUESTER,
+                created_by_operator_id=(
+                    await db.execute(
+                        select(Operator.id).where(Operator.email == REQUESTER)
+                    )
+                ).scalar_one(),
             )
         )
         await db.commit()

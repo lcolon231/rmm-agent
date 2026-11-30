@@ -734,6 +734,13 @@ async def test_scheduler_and_schedule_creation_enforce_community_trust(clients):
                 concurrency_policy=ScheduleConcurrencyPolicy.allow,
                 misfire_policy=ScheduleMisfirePolicy.run_once,
                 next_run_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+                created_by_operator_id=(
+                    await db.execute(
+                        select(Operator.id).where(
+                            Operator.email == "community-admin@nodelink.test"
+                        )
+                    )
+                ).scalar_one(),
             )
         )
         await db.commit()

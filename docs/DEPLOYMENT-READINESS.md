@@ -92,7 +92,11 @@ link to reproducible evidence in the release or pilot record.
       shell execution is default-deny for every role and requires an explicit
       admin-granted global, site, or agent scope. Allowed and denied decisions
       are audited before signing/queueing without recording scripts
-      (`docs/SCRIPT-AUTHORIZATION.md`).
+      (`docs/SCRIPT-AUTHORIZATION.md`). Scheduled tasks are checked at
+      create and again against the creator's current role and scope on every
+      fire. On upgrade, a schedule whose creator lacks the scope, or no
+      longer exists, stops dispatching (`last_status` becomes
+      `authorization_refused`), so review schedules before upgrading.
 - [x] Any command kind can be placed behind approval and two-person
       authorization. The approval binds the SHA-256 of
       `(agent, kind, payload)` and is verified before any server-side payload

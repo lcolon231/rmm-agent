@@ -18,6 +18,11 @@ from app.core import community_packages as community_trust
 from app.core.clientip import client_ip
 from app.core.database import get_db
 from app.core.scheduler import compute_next_run, dispatch_scheduled_tasks_once
+from app.core.script_authorization import (
+    authorize_command,
+    authorize_site_command,
+    decision_audit_detail,
+)
 from app.core.tenant_scope import (
     agent_client_filter,
     assert_agent_visible,
@@ -106,6 +111,49 @@ def _payload_digest(payload: dict[str, Any]) -> str:
     payload changed without ever holding the script itself."""
     blob = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(blob).hexdigest()
+
+
+async def _require_command_authorized(
+    db: AsyncSession,
+    operator: Operator,
+    kind: CommandKind,
+    *,
+    agent: Agent | None,
+    site_id: str | None,
+) -> None:
+    """Refuse a schedule its creator could not dispatch by hand (issue #384).
+
+    The same role and script-scope decision as an interactive dispatch, made
+    against the schedule's target. The scheduler makes it again on every fire.
+    """
+    if agent is not None:
+        decision = authorize_command(operator, agent, kind)
+    else:
+        decision = authorize_site_command(operator, site_id, kind)
+    if decision.allowed:
+        return
+    # The denial audit is the only write; commit it before the 403 rolls the
+    # request transaction back.
+    await audit.record(
+        db,
+        action="command.authorization_denied",
+        actor=operator.email,
+        agent_id=agent.id if agent is not None else None,
+        detail=decision_audit_detail(
+            decision, operator=operator, agent=agent, site_id=site_id, kind=kind
+        ),
+    )
+    await db.commit()
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "code": (
+                "script_execution_not_authorized"
+                if kind in (CommandKind.powershell, CommandKind.shell)
+                else "command_role_not_authorized"
+            )
+        },
+    )
 
 
 async def _require_schedulable_script(
@@ -212,6 +260,7 @@ async def create_scheduled_task(
     # Verify target existence and tenant membership. A cross-tenant target is
     # indistinguishable from a missing one (404), so an operator cannot schedule
     # a task against another tenant's agent or site.
+    agent: Agent | None = None
     if body.target_type == ScheduleTargetType.agent:
         agent = (
             await db.execute(select(Agent).where(Agent.id == body.target_id))
@@ -240,6 +289,14 @@ async def create_scheduled_task(
             minimum=ClientRole.client_operator,
             detail=f"Target site {body.target_id} not found",
         )
+
+    await _require_command_authorized(
+        db,
+        operator,
+        body.kind,
+        agent=agent,
+        site_id=body.target_id if agent is None else None,
+    )
 
     if body.script_version_id is not None:
         await _require_schedulable_script(

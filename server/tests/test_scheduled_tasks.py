@@ -40,6 +40,7 @@ from app.models.models import (  # noqa: E402
     ScheduleMisfirePolicy,
     ScheduleTargetType,
     ScheduledTask,
+    ScriptExecutionScope,
     ScriptLanguage,
     ScriptLibraryItem,
     ScriptReviewState,
@@ -62,6 +63,8 @@ async def client():
                 password_hash=hash_password("admin-password"),
                 role=OperatorRole.admin,
                 is_platform_admin=True,
+                # Scheduling a script needs a script scope (issue #384).
+                script_execution_scope=ScriptExecutionScope.global_,
             )
         )
         db.add(
@@ -82,6 +85,15 @@ async def client():
         token = login.json()["access_token"]
         c.headers["Authorization"] = f"Bearer {token}"
         yield c
+
+
+async def _admin_id(db) -> str:
+    """The scoped admin, as the creator a fire is authorized against."""
+    return (
+        await db.execute(
+            select(Operator.id).where(Operator.email == "sched-admin@nodelink.test")
+        )
+    ).scalar_one()
 
 
 def test_cron_expression_validation():
@@ -206,6 +218,7 @@ async def test_scheduler_engine_site_target_and_concurrency(client):
             concurrency_policy=ScheduleConcurrencyPolicy.skip,
             misfire_policy=ScheduleMisfirePolicy.run_once,
             next_run_at=now - timedelta(minutes=5),  # Due
+            created_by_operator_id=await _admin_id(db),
         )
         db.add(due_task)
         await db.commit()

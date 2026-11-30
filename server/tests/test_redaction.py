@@ -1207,6 +1207,13 @@ PRODUCER_DETAILS = {
         "policy_id": ID3,
         "required_approvals": 2,
     },
+    "scheduled_task.authorization_refused": {
+        "scheduled_task_id": ID1,
+        "agent_id": ID2,
+        "kind": "powershell",
+        "policy": "script_permission",
+        "reason": "script_permission_scope_mismatch",
+    },
     "command.result_pending": {
         "command_id": ID3,
         "kind": "powershell",
