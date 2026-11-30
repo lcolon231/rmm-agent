@@ -12,9 +12,16 @@ import (
 	"time"
 )
 
+// fakeTray is a running stand-in. done receives the one cmd.Wait result;
+// nothing else may wait on the process (a second wait can hang on Go 1.22).
+type fakeTray struct {
+	cmd  *exec.Cmd
+	done chan error
+}
+
 // startFakeTray copies ping.exe into dir as rmm-agent-tray.exe and starts it,
 // so a real process holds an image with the tray's name at that path.
-func startFakeTray(t *testing.T, dir string) *exec.Cmd {
+func startFakeTray(t *testing.T, dir string) *fakeTray {
 	t.Helper()
 	src := filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE")
 	dst := filepath.Join(dir, ImageName)
@@ -36,17 +43,35 @@ func startFakeTray(t *testing.T, dir string) *exec.Cmd {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
-	return cmd
+	ft := &fakeTray{cmd: cmd, done: make(chan error, 1)}
+	go func() { ft.done <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill() // harmless if it already exited
+		select {
+		case <-ft.done:
+		case <-time.After(10 * time.Second):
+			t.Errorf("fake tray pid %d did not exit after kill", cmd.Process.Pid)
+		}
+	})
+	return ft
+}
+
+// exited reports whether the process has exited, without consuming the
+// result for the cleanup.
+func (ft *fakeTray) exited(within time.Duration) bool {
+	select {
+	case err := <-ft.done:
+		ft.done <- err
+		return true
+	case <-time.After(within):
+		return false
+	}
 }
 
 func TestStopTerminatesTheInstallDirTrayAndSparesOthers(t *testing.T) {
 	installDir, otherDir := t.TempDir(), t.TempDir()
 	ours := startFakeTray(t, installDir)
 	theirs := startFakeTray(t, otherDir)
-
-	exited := make(chan error, 1)
-	go func() { exited <- ours.Wait() }()
 
 	n, err := Stop(installDir)
 	if err != nil {
@@ -55,9 +80,7 @@ func TestStopTerminatesTheInstallDirTrayAndSparesOthers(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("stopped %d, want 1", n)
 	}
-	select {
-	case <-exited:
-	case <-time.After(5 * time.Second):
+	if !ours.exited(5 * time.Second) {
 		t.Fatal("install-dir tray still running")
 	}
 	// Its image is no longer locked, which is what the installer needs.
@@ -71,11 +94,11 @@ func TestStopTerminatesTheInstallDirTrayAndSparesOthers(t *testing.T) {
 	}
 	alive := false
 	for _, p := range procs {
-		if p.PID == uint32(theirs.Process.Pid) {
+		if p.PID == uint32(theirs.cmd.Process.Pid) {
 			alive = true
 		}
 	}
-	if !alive {
+	if !alive || theirs.exited(0) {
 		t.Fatal("a same-named process outside the install dir was stopped")
 	}
 }
