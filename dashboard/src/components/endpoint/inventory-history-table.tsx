@@ -8,7 +8,7 @@ import { formatInventoryTimestamp, type InventorySectionRecord } from "@/lib/inv
 
 import { DataTable, TableFooter, type Column } from "../ui/data-table";
 import { EmptyState } from "../ui/states";
-import { InventoryStatus } from "./inventory-section-card";
+import { InventoryStatus } from "./inventory-section-detail";
 import { HistoryPager, monoText } from "./section-header";
 
 type InventoryHistoryTableProps = {
