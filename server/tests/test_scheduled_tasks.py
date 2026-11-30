@@ -309,3 +309,139 @@ async def test_schedule_creation_requires_an_approved_live_script_version(client
     created = await client.post("/scheduled-tasks", json=body(approved))
     assert created.status_code == 201
     assert created.json()["script_version_id"] == approved
+
+
+async def _seed_site() -> str:
+    async with AsyncSessionLocal() as db:
+        org = Client(id=str(uuid4()), name="Binding Org")
+        site = Site(id=str(uuid4()), client_id=org.id, name="Binding Site")
+        db.add_all([org, site])
+        await db.commit()
+        return site.id
+
+
+def _library_schedule(site_id: str, version_id: str, script: str) -> dict:
+    return {
+        "name": "Library health check",
+        "enabled": True,
+        "target_type": "site",
+        "target_id": site_id,
+        "cron_expression": "0 * * * *",
+        "timezone": "UTC",
+        "kind": "powershell",
+        "script_version_id": version_id,
+        "payload": {"script": script},
+        "concurrency_policy": "skip",
+        "misfire_policy": "run_once",
+    }
+
+
+@pytest.mark.asyncio
+async def test_schedule_creation_refuses_a_script_that_differs_from_the_cited_version(client):
+    site_id = await _seed_site()
+    approved = await _seed_library_version(review=ScriptReviewState.approved)
+
+    # A trailing newline is a different script: the binding is byte-exact.
+    for script in ("Remove-Item C:\\ -Recurse", "Get-Process\n"):
+        refused = await client.post(
+            "/scheduled-tasks", json=_library_schedule(site_id, approved, script)
+        )
+        assert refused.status_code == 409
+        assert refused.json()["detail"]["code"] == "script_content_mismatch"
+
+    listed = await client.get("/scheduled-tasks")
+    assert listed.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_schedule_update_refuses_a_payload_that_differs_from_the_cited_version(client):
+    site_id = await _seed_site()
+    approved = await _seed_library_version(review=ScriptReviewState.approved)
+    created = await client.post(
+        "/scheduled-tasks", json=_library_schedule(site_id, approved, "Get-Process")
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+
+    refused = await client.put(
+        f"/scheduled-tasks/{task_id}",
+        json={"name": "Renamed", "payload": {"script": "Invoke-Anything"}},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "script_content_mismatch"
+
+    stored = (await client.get(f"/scheduled-tasks/{task_id}")).json()
+    assert stored["payload"] == {"script": "Get-Process"}
+    assert stored["name"] == "Library health check"
+
+    accepted = await client.put(
+        f"/scheduled-tasks/{task_id}",
+        json={"payload": {"script": "Get-Process", "timeout_seconds": 60}},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["payload"] == {"script": "Get-Process", "timeout_seconds": 60}
+
+
+@pytest.mark.asyncio
+async def test_schedule_payload_update_rechecks_the_version_is_still_runnable(client):
+    site_id = await _seed_site()
+    approved = await _seed_library_version(review=ScriptReviewState.approved)
+    created = await client.post(
+        "/scheduled-tasks", json=_library_schedule(site_id, approved, "Get-Process")
+    )
+    task_id = created.json()["id"]
+
+    async with AsyncSessionLocal() as db:
+        version = await db.get(ScriptVersion, approved)
+        item = await db.get(ScriptLibraryItem, version.script_id)
+        item.deprecated_at = datetime.now(timezone.utc)
+        item.deprecated_by = "sched-admin@nodelink.test"
+        await db.commit()
+
+    refused = await client.put(
+        f"/scheduled-tasks/{task_id}",
+        json={"payload": {"script": "Get-Process", "timeout_seconds": 60}},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "script_version_not_approved"
+
+    # Edits that leave the payload alone are not blocked by the payload checks.
+    renamed = await client.put(f"/scheduled-tasks/{task_id}", json={"name": "Renamed"})
+    assert renamed.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_schedule_update_audits_payload_digests_and_never_the_script(client):
+    site_id = await _seed_site()
+    approved = await _seed_library_version(review=ScriptReviewState.approved)
+    created = await client.post(
+        "/scheduled-tasks", json=_library_schedule(site_id, approved, "Get-Process")
+    )
+    task_id = created.json()["id"]
+
+    await client.put(f"/scheduled-tasks/{task_id}", json={"name": "Renamed"})
+    await client.put(
+        f"/scheduled-tasks/{task_id}",
+        json={"payload": {"timeout_seconds": 60, "script": "Get-Process"}},
+    )
+
+    async with AsyncSessionLocal() as db:
+        events = (
+            await db.execute(
+                select(AuditEvent)
+                .where(AuditEvent.action == "scheduled_task.updated")
+                .order_by(AuditEvent.seq)
+            )
+        ).scalars().all()
+    rename, payload_swap = (event.detail for event in events)
+
+    # Digests over canonical JSON: sorted keys, no insignificant whitespace.
+    before = hashlib.sha256(b'{"script":"Get-Process"}').hexdigest()
+    after = hashlib.sha256(b'{"script":"Get-Process","timeout_seconds":60}').hexdigest()
+    assert rename["payload_changed"] is False
+    assert rename["previous_payload_sha256"] == rename["payload_sha256"] == before
+    assert payload_swap["payload_changed"] is True
+    assert payload_swap["previous_payload_sha256"] == before
+    assert payload_swap["payload_sha256"] == after
+    for detail in (rename, payload_swap):
+        assert "Get-Process" not in str(detail)

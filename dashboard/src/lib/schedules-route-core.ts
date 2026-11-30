@@ -73,6 +73,12 @@ export function scheduleErrorMessage(
       status: 409,
     };
   }
+  if (status === 409 && code === "script_content_mismatch") {
+    return {
+      message: "The schedule's script does not match the approved library version. Pick the library script again.",
+      status: 409,
+    };
+  }
   if (status === 401) return { message: SIGNED_OUT, status: 401 };
   if (status === 403) return { message: FORBIDDEN, status: 403 };
   if (status === 404) {

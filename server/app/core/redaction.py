@@ -1292,11 +1292,16 @@ AUDIT_DETAIL_SCHEMAS: dict[str, AuditDetailSchema] = {
         "user_agent",
         digest_fields=("name",),
     ),
+    # A payload change is evidenced by digests only; the script never reaches
+    # the log (issue #383).
     "scheduled_task.updated": _schema(
         "scheduled_task_id",
         "name",
         "enabled",
         "next_run_at",
+        "payload_changed",
+        "previous_payload_sha256",
+        "payload_sha256",
         "actor",
         "actor_user_id",
         "source_ip",

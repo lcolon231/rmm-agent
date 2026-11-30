@@ -262,7 +262,9 @@ export function NewScheduleButton({ sources = NO_SCHEDULE_SOURCES }: { sources?:
       return;
     }
     setLoading(true);
-    const payload = run.kind === "powershell" ? { script: run.text } : { command: run.text };
+    // The agent reads {"script"} for both powershell and shell, and the
+    // server binds a library schedule's script to its version's exact bytes.
+    const payload = { script: run.text };
 
     try {
       const res = await fetch("/api/schedules", {
