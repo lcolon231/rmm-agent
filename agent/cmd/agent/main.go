@@ -57,7 +57,7 @@ func main() {
 			reportUserError(os.Stderr, hasConsole(), showUserError, fmt.Errorf("usage: rmm-agent chat"))
 			os.Exit(2)
 		}
-		if err := chatpipe.Request(context.Background()); err != nil {
+		if err := chatpipe.Request(context.Background(), chatpipe.OpenChat); err != nil {
 			reportUserError(os.Stderr, hasConsole(), showUserError, err)
 			os.Exit(1)
 		}

@@ -107,7 +107,7 @@ func TestExtraBytesDoNotSupplyParametersAndShutdownIsBounded(t *testing.T) {
 	called := make(chan uint32, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- serve(ctx, name, pipeACL, func(_ context.Context, id uint32) error { called <- id; return nil })
+		done <- serve(ctx, name, pipeACL, Handlers{OpenChat: func(_ context.Context, id uint32) error { called <- id; return nil }})
 	}()
 	p, _ := windows.UTF16PtrFromString(name)
 	var pipe windows.Handle
@@ -122,7 +122,7 @@ func TestExtraBytesDoNotSupplyParametersAndShutdownIsBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(pipe)
-	data := append([]byte{openRequest}, []byte("https://attacker.test/?agent_id=wrong")...)
+	data := append([]byte{byte(OpenChat)}, []byte("https://attacker.test/?agent_id=wrong")...)
 	var n uint32
 	if err = windows.WriteFile(pipe, data, &n, nil); err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestExtraBytesDoNotSupplyParametersAndShutdownIsBounded(t *testing.T) {
 func TestChatReportsMissingServiceWithoutWaiting(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if request(ctx, `\\.\pipe\nodelink-chat-absent-test`) != ErrUnavailable {
+	if request(ctx, `\\.\pipe\nodelink-chat-absent-test`, OpenChat) != ErrUnavailable {
 		t.Fatal("missing service not reported")
 	}
 }

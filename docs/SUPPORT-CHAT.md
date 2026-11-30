@@ -38,7 +38,7 @@ button never lights up for an agent that cannot honor it.
 
 | Surface | Authorized by | Enforced claim |
 |---|---|---|
-| Local named pipe `\\.\pipe\nodelink-agent-chat` | Pipe ACL: SYSTEM and `INTERACTIVE` only; `PIPE_REJECT_REMOTE_CLIENTS` | A logged-on user of this machine asked for a chat. The message has no parameters, so a local caller cannot choose the agent, conversation, or URL |
+| Local named pipe `\\.\pipe\nodelink-agent-chat` | Pipe ACL: SYSTEM and `INTERACTIVE` only; `PIPE_REJECT_REMOTE_CLIENTS` | A logged-on user of this machine asked for a chat. The message is one request-kind byte with no parameters, so a local caller cannot choose the agent, conversation, or URL. Unknown kinds get no reply |
 | Agent router `/api/v1/support/agent/...` | The agent's existing bearer credential; trusted agents only | The conversation belongs to that endpoint |
 | Endpoint router `/api/v1/support/chat/...` | The chat token alone | The browser holds a live credential for exactly one conversation |
 | Operator router `/api/v1/support/...` | Operator session + tenant membership (`client_operator` to reply, close, or launch) | The technician can already see that endpoint. Cross-tenant access returns 404, never 403 |

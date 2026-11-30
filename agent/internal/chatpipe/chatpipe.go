@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Package chatpipe accepts a parameterless, local interactive open-chat request.
+// Package chatpipe accepts parameterless, local interactive support requests.
 package chatpipe
 
 import (
@@ -9,13 +9,22 @@ import (
 )
 
 const Name = `\\.\pipe\nodelink-agent-chat`
-const openRequest byte = 1
+
+// Kind is the one-byte support pipe request; it is the whole message and
+// carries no parameters. Unrelated to signed command kinds.
+type Kind byte
+
+const OpenChat Kind = 1
 
 var ErrUnavailable = errors.New("NodeLink Support is unavailable; check that the NodeLinkAgent service is running")
 var ErrRefused = errors.New("NodeLink Support could not open; try again shortly or contact your technician")
 var ErrUnsupported = errors.New("support chat requires Windows")
 
+// Handler receives the client's session as reported by the kernel.
 type Handler func(context.Context, uint32) error
+
+// Handlers routes each kind; an unregistered kind is refused like malformed input.
+type Handlers map[Kind]Handler
 
 // SessionLimiter is used by the single pipe loop, not concurrent goroutines.
 type SessionLimiter map[uint32]time.Time

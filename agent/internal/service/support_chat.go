@@ -11,7 +11,7 @@ import (
 var errSupportChat = errors.New("support chat unavailable")
 
 func (a *Agent) serveSupportChat(ctx context.Context, s *session) {
-	err := chatpipe.Serve(ctx, func(ctx context.Context, sessionID uint32) error {
+	err := chatpipe.Serve(ctx, chatpipe.Handlers{chatpipe.OpenChat: func(ctx context.Context, sessionID uint32) error {
 		target, err := chatlaunch.ForSession(sessionID)
 		if err != nil {
 			a.log.Print("support chat: interactive session unavailable")
@@ -19,7 +19,7 @@ func (a *Agent) serveSupportChat(ctx context.Context, s *session) {
 		}
 		defer target.Close()
 		return a.openSupportChat(ctx, s.api.OpenSupportChat, target.Open)
-	})
+	}})
 	if err != nil && ctx.Err() == nil {
 		a.log.Print("support chat: local listener unavailable")
 	}

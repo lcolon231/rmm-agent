@@ -32,11 +32,11 @@ func newPipe(name, acl string) (windows.Handle, error) {
 	return windows.CreateNamedPipe(path, windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_FIRST_PIPE_INSTANCE, pipeMode, 1, 1, 256, 0, &sa)
 }
 
-func Serve(ctx context.Context, handle Handler) error { return serve(ctx, Name, pipeACL, handle) }
+func Serve(ctx context.Context, handlers Handlers) error { return serve(ctx, Name, pipeACL, handlers) }
 
 // serve takes the DACL so tests can grant their own (non-INTERACTIVE) CI token
 // the same minimal client access mask; production always passes pipeACL.
-func serve(ctx context.Context, name, acl string, handle Handler) error {
+func serve(ctx context.Context, name, acl string, handlers Handlers) error {
 	pipe, err := newPipe(name, acl)
 	if err != nil {
 		return ErrUnavailable
@@ -58,13 +58,13 @@ func serve(ctx context.Context, name, acl string, handle Handler) error {
 		if err != nil && err != windows.ERROR_PIPE_CONNECTED {
 			return ErrUnavailable
 		}
-		serveClient(ctx, pipe, limiter, handle)
+		serveClient(ctx, pipe, limiter, handlers)
 		windows.DisconnectNamedPipe(pipe)
 	}
 	return nil
 }
 
-func serveClient(ctx context.Context, pipe windows.Handle, limiter SessionLimiter, handle Handler) {
+func serveClient(ctx context.Context, pipe windows.Handle, limiter SessionLimiter, handlers Handlers) {
 	requestCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	deadline := time.Now().Add(2 * time.Second)
@@ -72,7 +72,7 @@ func serveClient(ctx context.Context, pipe windows.Handle, limiter SessionLimite
 	var n uint32
 	for time.Now().Before(deadline) {
 		err := windows.ReadFile(pipe, buf[:], &n, nil)
-		// A one-byte opcode is the complete request. Extra bytes are discarded when
+		// A one-byte kind is the complete request. Extra bytes are discarded when
 		// the connection closes and can never become a URL, identity or session.
 		if (err == nil || err == windows.ERROR_MORE_DATA) && n == 1 {
 			break
@@ -81,7 +81,11 @@ func serveClient(ctx context.Context, pipe windows.Handle, limiter SessionLimite
 			return
 		}
 	}
-	if n != 1 || buf[0] != openRequest {
+	if n != 1 {
+		return
+	}
+	handle := handlers[Kind(buf[0])]
+	if handle == nil {
 		return
 	}
 	var session uint32
@@ -101,8 +105,8 @@ func serveClient(ctx context.Context, pipe windows.Handle, limiter SessionLimite
 	}
 }
 
-func Request(ctx context.Context) error { return request(ctx, Name) }
-func request(ctx context.Context, name string) error {
+func Request(ctx context.Context, kind Kind) error { return request(ctx, Name, kind) }
+func request(ctx context.Context, name string, kind Kind) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	path, _ := windows.UTF16PtrFromString(name)
@@ -116,7 +120,7 @@ func request(ctx context.Context, name string) error {
 		return ErrUnavailable
 	}
 	var n uint32
-	if windows.WriteFile(pipe, []byte{openRequest}, &n, nil) != nil {
+	if windows.WriteFile(pipe, []byte{byte(kind)}, &n, nil) != nil {
 		return ErrUnavailable
 	}
 	var reply [1]byte
