@@ -6,16 +6,22 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_role
+from app.api.tenant_access import TenantAccess, tenant_access
 from app.core import audit
 from app.core import community_packages as community_trust
 from app.core.clientip import client_ip
 from app.core.database import get_db
 from app.core.scheduler import compute_next_run, dispatch_scheduled_tasks_once
-from app.core.tenant_scope import assert_agent_visible, assert_client_action
+from app.core.tenant_scope import (
+    agent_client_filter,
+    assert_agent_visible,
+    assert_client_action,
+    client_id_filter,
+)
 from app.models.models import (
     Agent,
     ClientRole,
@@ -48,6 +54,41 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# By-id routes resolve their task through ``TenantAccess.scheduled_task``, so a
+# task in a client the operator cannot see is the same 404 as a missing one.
+def _not_found(task_id: str) -> str:
+    """The one 404 detail for a missing or invisible task."""
+    return f"Scheduled task {task_id} not found"
+
+
+_read_task = tenant_access(OperatorRole.readonly)
+_manage_task = tenant_access(OperatorRole.operator, ClientRole.client_operator)
+
+
+def _visible_task_filter(operator: Operator):
+    """Client-boundary condition for listing: a task is in its target's client.
+
+    A platform admin sees every task, including one whose target is gone, so
+    it can be found and removed.
+    """
+    if operator.is_platform_admin:
+        return true()
+    return or_(
+        and_(
+            ScheduledTask.target_type == ScheduleTargetType.agent,
+            ScheduledTask.target_id.in_(
+                select(Agent.id).where(agent_client_filter(operator))
+            ),
+        ),
+        and_(
+            ScheduledTask.target_type == ScheduleTargetType.site,
+            ScheduledTask.target_id.in_(
+                select(Site.id).where(client_id_filter(operator, Site.client_id))
+            ),
+        ),
+    )
+
+
 def _request_evidence(request: Request, operator: Operator) -> dict[str, Any]:
     return {
         "actor": operator.email,
@@ -64,10 +105,11 @@ async def list_scheduled_tasks(
     target_type: ScheduleTargetType | None = Query(None),
     target_id: str | None = Query(None),
     enabled: bool | None = Query(None),
+    operator: Operator = Depends(require_role(OperatorRole.readonly)),
     db: AsyncSession = Depends(get_db),
 ):
-    """List recurring task schedules with optional target/enabled filtering."""
-    filters = []
+    """List the recurring task schedules in clients the operator can see."""
+    filters = [_visible_task_filter(operator)]
     if target_type is not None:
         filters.append(ScheduledTask.target_type == target_type)
     if target_id is not None:
@@ -229,39 +271,24 @@ async def create_scheduled_task(
 @router.get("/{task_id}", response_model=ScheduledTaskOut)
 async def get_scheduled_task(
     task_id: str,
-    db: AsyncSession = Depends(get_db),
+    access: TenantAccess = Depends(_read_task),
 ):
     """Fetch details for a specific scheduled task."""
-    result = await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))
-    task = result.scalar_one_or_none()
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Scheduled task {task_id} not found",
-        )
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     return ScheduledTaskOut.model_validate(task)
 
 
-@router.put(
-    "/{task_id}",
-    response_model=ScheduledTaskOut,
-    dependencies=[Depends(require_role(OperatorRole.operator))],
-)
+@router.put("/{task_id}", response_model=ScheduledTaskOut)
 async def update_scheduled_task(
     task_id: str,
     body: ScheduledTaskUpdate,
     request: Request,
-    operator: Operator = Depends(require_role(OperatorRole.operator)),
+    access: TenantAccess = Depends(_manage_task),
     db: AsyncSession = Depends(get_db),
 ):
     """Update a scheduled task configuration."""
-    result = await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))
-    task = result.scalar_one_or_none()
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Scheduled task {task_id} not found",
-        )
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
+    operator = access.operator
 
     now = _now()
     if body.name is not None:
@@ -306,6 +333,7 @@ async def update_scheduled_task(
         db,
         action="scheduled_task.updated",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.commit()
@@ -313,25 +341,16 @@ async def update_scheduled_task(
     return ScheduledTaskOut.model_validate(task)
 
 
-@router.delete(
-    "/{task_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_role(OperatorRole.operator))],
-)
+@router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_scheduled_task(
     task_id: str,
     request: Request,
-    operator: Operator = Depends(require_role(OperatorRole.operator)),
+    access: TenantAccess = Depends(_manage_task),
     db: AsyncSession = Depends(get_db),
 ):
     """Delete a scheduled task."""
-    result = await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))
-    task = result.scalar_one_or_none()
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Scheduled task {task_id} not found",
-        )
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
+    operator = access.operator
 
     evidence = _request_evidence(request, operator)
     evidence.update({
@@ -344,31 +363,23 @@ async def delete_scheduled_task(
         db,
         action="scheduled_task.deleted",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.delete(task)
     await db.commit()
 
 
-@router.post(
-    "/{task_id}/toggle",
-    response_model=ScheduledTaskOut,
-    dependencies=[Depends(require_role(OperatorRole.operator))],
-)
+@router.post("/{task_id}/toggle", response_model=ScheduledTaskOut)
 async def toggle_scheduled_task(
     task_id: str,
     request: Request,
-    operator: Operator = Depends(require_role(OperatorRole.operator)),
+    access: TenantAccess = Depends(_manage_task),
     db: AsyncSession = Depends(get_db),
 ):
     """Toggle a scheduled task enabled/disabled state."""
-    result = await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))
-    task = result.scalar_one_or_none()
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Scheduled task {task_id} not found",
-        )
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
+    operator = access.operator
 
     now = _now()
     task.enabled = not task.enabled
@@ -386,6 +397,7 @@ async def toggle_scheduled_task(
         db,
         action="scheduled_task.toggled",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.commit()
@@ -393,31 +405,23 @@ async def toggle_scheduled_task(
     return ScheduledTaskOut.model_validate(task)
 
 
-@router.post(
-    "/{task_id}/run-now",
-    dependencies=[Depends(require_role(OperatorRole.operator))],
-)
+@router.post("/{task_id}/run-now")
 async def run_scheduled_task_now(
     task_id: str,
     request: Request,
-    operator: Operator = Depends(require_role(OperatorRole.operator)),
+    access: TenantAccess = Depends(_manage_task),
     db: AsyncSession = Depends(get_db),
 ):
     """Manually trigger immediate execution of a scheduled task."""
-    result = await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))
-    task = result.scalar_one_or_none()
-    if task is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Scheduled task {task_id} not found",
-        )
+    task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
+    operator = access.operator
 
     now = _now()
-    # Set next_run_at to now to force immediate dispatch
+    # Make the task due now and sweep only it: every other due task is left
+    # to the scheduler, so run-now cannot fire schedules it did not name.
     task.next_run_at = now
     await db.flush()
-    res = await dispatch_scheduled_tasks_once(db, now=now)
-
+    res = await dispatch_scheduled_tasks_once(db, now=now, task_id=task.id)
 
     evidence = _request_evidence(request, operator)
     evidence.update({
@@ -429,6 +433,7 @@ async def run_scheduled_task_now(
         db,
         action="scheduled_task.manually_triggered",
         actor=operator.email,
+        organization_id=access.client_id,
         detail=evidence,
     )
     await db.commit()

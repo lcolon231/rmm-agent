@@ -41,6 +41,8 @@ from app.models.models import (
     ClientRole,
     Operator,
     OperatorRole,
+    ScheduledTask,
+    ScheduleTargetType,
     Site,
 )
 
@@ -182,6 +184,78 @@ class TenantAccess:
         alert = await self._load(Alert, alert_id, not_found)
         await self.agent(alert.agent_id, tier=tier, not_found=not_found)
         return alert
+
+    async def scheduled_task(
+        self,
+        task_id: str,
+        *,
+        tier: Tier = _ROUTE_TIER,
+        not_found: NotFoundDetail = "Scheduled task not found",
+    ) -> ScheduledTask:
+        """A task belongs to its target's client (agent -> site, or site).
+
+        Reaching for another client's task is audited as ``tenant.access_denied``
+        before the ``404``: a schedule runs code unattended, so a probe at one
+        is worth an abuse signal.
+
+        A task whose target is gone has no client. It is a plain ``404`` (no
+        client boundary was crossed, so nothing is audited), except for a
+        platform admin, who must still be able to remove it.
+        """
+        task = await self._load(ScheduledTask, task_id, not_found)
+        agent_id: str | None = None
+        client_id: str | None = None
+        if task.target_type == ScheduleTargetType.agent:
+            agent_id = task.target_id
+            agent = await self._db.get(Agent, task.target_id)
+            if agent is not None:
+                client_id = await tenant_scope.agent_client_id(agent, self._db)
+        else:
+            site = await self._db.get(Site, task.target_id)
+            client_id = site.client_id if site is not None else None
+        if client_id is None:
+            if self._operator.is_platform_admin:
+                return task
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found)
+        # Visibility is checked here as well as in authorize_client so the
+        # denial can be audited before the 404; the tier check stays there.
+        if not await tenant_scope.is_client_visible(self._operator, client_id, self._db):
+            await self._record_denial(
+                "scheduled_task", task.id, agent_id=agent_id, client_id=client_id
+            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found)
+        await self.authorize_client(client_id, tier=tier, not_found=not_found)
+        return task
+
+    async def _record_denial(
+        self,
+        resource: Literal["scheduled_task"],
+        resource_id: str,
+        *,
+        agent_id: str | None,
+        client_id: str | None,
+    ) -> None:
+        """Audit a reach across the client boundary, committed now: the ``404``
+        that follows rolls the request's session back.
+
+        The event is deployment-wide (``organization_id`` null), like the
+        command dispatch denial: it is an abuse signal for platform admins, and
+        filing it under the probed client would show the prober to that
+        client's members.
+        """
+        await self.record(
+            "tenant.access_denied",
+            {
+                "operator_id": self._operator.id,
+                "resource": resource,
+                "resource_id": resource_id,
+                "agent_id": agent_id,
+                "client_id": client_id,
+            },
+            agent_id=agent_id,
+            organization_id=None,
+        )
+        await self._db.commit()
 
     async def record(
         self,

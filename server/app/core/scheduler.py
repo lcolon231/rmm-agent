@@ -140,20 +140,25 @@ def compute_next_run(cron_expr: str, tz_name: str, base_dt: datetime) -> datetim
 
 
 async def dispatch_scheduled_tasks_once(
-    db: AsyncSession, now: datetime | None = None
+    db: AsyncSession,
+    now: datetime | None = None,
+    *,
+    task_id: str | None = None,
 ) -> dict[str, int]:
-    """Inspect all due scheduled tasks and dispatch corresponding commands."""
+    """Inspect all due scheduled tasks and dispatch corresponding commands.
+
+    ``task_id`` narrows the sweep to that one task, so a manual run-now fires
+    only the task it names and leaves every other due task to the scheduler.
+    """
     if now is None:
         now = datetime.now(timezone.utc)
     elif now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
 
-    due_tasks_result = await db.execute(
-        select(ScheduledTask).where(
-            ScheduledTask.enabled == True,
-            ScheduledTask.next_run_at <= now,
-        )
-    )
+    filters = [ScheduledTask.enabled == True, ScheduledTask.next_run_at <= now]
+    if task_id is not None:
+        filters.append(ScheduledTask.id == task_id)
+    due_tasks_result = await db.execute(select(ScheduledTask).where(*filters))
     due_tasks = due_tasks_result.scalars().all()
 
     dispatched_count = 0

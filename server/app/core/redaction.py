@@ -1132,6 +1132,7 @@ AUDIT_DETAIL_SCHEMAS: dict[str, AuditDetailSchema] = {
     "tenant.access_denied": _schema(
         "operator_id",
         "resource",
+        "resource_id",
         "agent_id",
         "client_id",
     ),

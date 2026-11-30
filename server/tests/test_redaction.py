@@ -1390,6 +1390,7 @@ PRODUCER_DETAILS = {
     "tenant.access_denied": {
         "operator_id": ID1,
         "resource": "command",
+        "resource_id": ID2,
         "agent_id": ID2,
         "client_id": ID3,
     },

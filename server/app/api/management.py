@@ -2248,6 +2248,7 @@ async def dispatch_command(
             detail={
                 "operator_id": operator.id,
                 "resource": "command",
+                "resource_id": agent_id,
                 "agent_id": agent_id,
                 "client_id": agent_client,
             },
