@@ -1,0 +1,156 @@
+{
+  "format": "nodelink-release-note-source-v1",
+  "release": {
+    "tag": "v0.1.13",
+    "title": "NodeLink v0.1.13 adds Wake-on-LAN through same-site proxies, operator support tickets, and safer schedules",
+    "intended_use": "Limited pilot deployment to owned Windows x64 endpoints after the sole repository owner reviewed and accepted the release evidence. This is a feature release on top of v0.1.12 that adds three forward-only database migrations (0052 through 0054). It adds waking an offline endpoint through up to three same-site wake proxies with a new signed wake_on_lan command kind (#369); server and dashboard support tickets with a ticket-to-chat launch, without an end-user entry point yet (#350, #353); schedules that pick reviewed library script versions and targets from lists and a frequency dropdown (#358, #366, #381); a dashboard UI for client retention policies (#311, partial); a floating AI assistant widget (#301); and one hardened PowerShell runner inside the agent (#336). It fixes scheduled-task creation on PostgreSQL, binds a library schedule's payload to its version, enforces the client boundary on every scheduled-task route, and extends request-scoped tenant access and audit attribution (#327). It is not approved for multi-tenant, high-availability, or production multi-region relay claims."
+  },
+  "server": {
+    "tag": "v0.1.13",
+    "deployment": "Deploy source from the exact commit bound to v0.1.13 by the release workflow. v0.1.13 requires `alembic upgrade head` from 0051 to 0054 before the new server starts; the startup revision guard refuses a mismatched schema. Take and verify a fresh pre-migration backup of the live 0051 database first, because 0052 through 0054 are forward-only and 0054 adds a PostgreSQL commandkind enum value that cannot be removed in place. Deploy order is migrate, then server, then dashboard, then agents: the dashboard calls the new wake, ticket, and retention-policy routes, and an older dashboard's shell library schedules are refused by the new server. No new configuration is required; support tickets reuse support_chat_base_url for the end-user form link."
+  },
+  "agent": {
+    "version": "0.1.13",
+    "artifacts": [
+      "rmm-agent-windows-amd64.exe",
+      "rmm-agent-linux-amd64",
+      "rmm-agent-darwin-arm64"
+    ]
+  },
+  "installer": {
+    "version": "0.1.13",
+    "filename": "NodeLinkAgentSetup-0.1.13.exe"
+  },
+  "database": {
+    "alembic_revision": "0054",
+    "compatible_from": [
+      "0001",
+      "0012",
+      "0029",
+      "0035",
+      "0042",
+      "0044",
+      "0051"
+    ],
+    "migration_policy": "Migrations are forward-only. v0.1.13 adds three additive revisions: 0052 (support ticket intakes and tickets), 0053 (a nullable link from a ticket to the support conversation started from it, ON DELETE SET NULL), and 0054 (wake requests, plus the wake_on_lan value on the PostgreSQL commandkind enum). None drops or rewrites existing data. All three refuse to downgrade, so returning below them requires the exact-revision restore in docs/ROLLBACK.md. A v0.1.12 database at 0051 upgrades directly to 0054. Older databases upgrade forward to 0054 through the same guarded paths documented for v0.1.9 through v0.1.12. Never edit a revision or perform an in-place downgrade."
+  },
+  "protocols": {
+    "command_envelopes": [
+      "command-v3"
+    ],
+    "mixed_version_behavior": "command-v3 is unchanged as an envelope. v0.1.13 adds one signed command kind, wake_on_lan, and one agent capability, wake-on-lan-v1, advertised on all builds; the agent also reports subnet_masks in inventory so same-subnet proxies rank first. The server sends wake_on_lan only to an online, active proxy in the target's site that advertises wake-on-lan-v1, so v0.1.12 and earlier agents never receive it. They can still be woken as targets when a MAC address is known from inventory, but cannot act as proxies, and a site with no v0.1.13 agent online refuses a wake with wake_no_proxy_online. Raw wake_on_lan through POST /agents/{id}/commands and scheduled wake_on_lan are refused. The support pipe now dispatches its one-byte request by kind (#348) with only OpenChat registered, so the tray and the Support shortcuts behave as in v0.1.12. Explicit install_updates targets on a fully patched endpoint now report failed instead of success (#338). No agent advertises support-ticket-v1 yet. Roll the database, server, and dashboard out before the agent."
+  },
+  "known_limitations": [
+    "Support tickets (#350, #353): the server, operator dashboard, and end-user form ship, but no agent advertises support-ticket-v1 and the tray has no ticket entry point yet, so end users cannot open a ticket in this release. A ticket gives the end user no way to reply; operators follow up through Start support chat. The dashboard enables that button from the operator's global role, so a per-tenant viewer sees it enabled and gets a 403 on click; the server enforces the rule either way.",
+    "Wake-on-LAN (#369): the live check of waking a real wired endpoint from the dashboard was not performed before release, and the per-target row lock against concurrent duplicate wakes has no automated test. A wake needs a known MAC address from inventory, Wake-on-LAN enabled in the target's firmware and NIC, and a v0.1.13 proxy online in the same site; see docs/WAKE-ON-LAN.md. A wake is marked succeeded only by the target's own heartbeat.",
+    "Library schedules (#383): schedules stored before v0.1.13 are not re-checked against their library version's bytes. One whose payload already differs from its version still runs until it is edited. Execution binding (#382 Phase 1) and script-scope enforcement at create and fire time (#384) are follow-ups.",
+    "Scheduled run-now (#385): scheduled_task.manually_triggered is audited after the scheduler has committed the dispatched commands, and those commands are attributed to the task's creator rather than the operator who pressed run-now.",
+    "Schedule form (#381): the form no longer offers Hourly, monthly runs stop at the 28th, and yearly February runs at the 28th. Existing schedules with cron shapes the form does not build still run and display as raw cron.",
+    "Retention policy UI (#311): the client details page shows and edits the #88 retention policy, but live-server verification is outstanding, so #311 is not closed. Audit events, anchors, and receipts are still never pruned.",
+    "Tenant access (#327): the move to the request-scoped tenant access module is incremental. Routes not yet migrated keep their existing hand-written tenancy checks, and historical audit rows are not backfilled with organization_id, actor, IP, or user agent.",
+    "PowerShell runner (#336): on Linux and macOS the development-only Unix executor still runs PowerShell 7 with its own flags and without -NonInteractive.",
+    "Relays (#87, partial): as in v0.1.12, only the relay control plane and agent routing ship. No deployable relay service exists. Do not describe NodeLink as having production multi-region relays.",
+    "Public API (#72), evidence vault (#81), community scripts (#74), and emergency override (#65) limitations from v0.1.12 are unchanged: no dashboard API-token UI, process-local API-token rate limits, no live S3/MinIO/B2 verification of the vault, no agent-side sandbox for community packages, and a fixed 60-minute override expiry.",
+    "#24: Windows agent and installer artifacts, including rmm-agent-tray.exe, are not Authenticode signed, so SmartScreen or antivirus warnings remain possible. Signed self-update artifacts use the existing Ed25519 command-signing trust, not Authenticode.",
+    "#84: Enrollment and API-token rate limits, counters, and metrics are process-local; no multi-worker or high-availability protection claim is made. The support-ticket hourly intake bound counts database rows and does hold across workers.",
+    "#126: Empty deployments must bootstrap the first client and site through the existing administrative API before using enrollment.",
+    "Endpoint inventory, monitoring, patching, remediation, self-update, Wake-on-LAN proxying, and support chat are Windows-first; Linux and macOS remain development-only builds.",
+    "Alert email and signed webhook delivery are best-effort with process-local state; alert delivery is inert until an operator configures a provider and assigns a monitoring policy containing an offline check.",
+    "#179: an agent's reported version refreshes only on a successful authenticated heartbeat, so an offline, quarantined, or unauthenticated endpoint keeps displaying its last recorded version.",
+    "Agent self-update is disabled by default and must be explicitly enrolled into a channel and targeted by an admin-authorized rollout; it never applies itself without an operator-published, signed release.",
+    "Bounded credential reattachment is limited by agent_credential_reattach_window_seconds, 30 days by default; an endpoint powered off longer than that window still requires manual re-enrollment.",
+    "This manifest's rollback evidence was produced against a disposable local PostgreSQL 18.4 cluster seeded with a representative dataset, not against a production database. The cluster was migrated to 0051 and seeded with v0.1.12 code, backed up with deploy/backup/nodelink-backup.sh, restored and verified with verify_restore.py, and forward-migrated through 0052 to 0054 with v0.1.13 code without error. It is the first 0051 recovery-point evidence. Before promoting, take and verify a fresh backup of the real 0051 database and keep it as the actual rollback recovery point."
+  ],
+  "upgrade": {
+    "prerequisites": [
+      "Pause enrollment, command dispatch, scheduled-task execution, agent self-update rollouts, server promotion, and external agent rollout automation.",
+      "Take a fresh verified backup of the live 0051 database with deploy/backup/nodelink-backup.sh, restore it into a disposable database, and confirm verify_restore.py reports verified at 0051. Migrations 0052 through 0054 are forward-only, so this backup is the only rollback path to v0.1.12.",
+      "Review existing library schedules: any whose payload no longer matches its cited script version keeps running until edited, and editing it will now be refused with 409 until the payload matches the version.",
+      "Confirm the HTTPS public URL, the server-only dashboard API URL, and support_chat_base_url are configured and reachable over HTTPS. Leave RELAY_ROUTING_ENABLED, EVIDENCE_VAULT_BACKEND, and EXPOSE_OPENAPI at their defaults unless that subsystem is deliberately being enabled.",
+      "Verify every release artifact checksum and GitHub build-provenance attestation, and confirm each agent binary reports 0.1.13 via `rmm-agent version -expect 0.1.13` rather than the unstamped 0.1.0-dev fallback."
+    ],
+    "steps": [
+      "Run `alembic upgrade head` against the live database and confirm Alembic current reports 0054.",
+      "Deploy the server from the workflow-bound v0.1.13 source commit, then the dashboard, before touching agents.",
+      "Deploy the checksum-verified Windows installer to one owned canary endpoint before expanding the rollout. The installer upgrades in place and keeps the agent's identity and credentials.",
+      "Leave every agent's update_channel unset (the default) until self-update has been separately qualified on the pilot topology."
+    ],
+    "verification": [
+      "Confirm Alembic current reports 0054, and that health, readiness, metrics, login, and the production configuration checks pass over verified HTTPS.",
+      "Confirm the upgraded canary endpoint keeps its agent ID and credentials, reports agent version 0.1.13 after its first heartbeat, and advertises wake-on-lan-v1.",
+      "Create a schedule from the dashboard on the PostgreSQL deployment and confirm it saves; v0.1.12 returned a 500 here.",
+      "On the canary, sign out and back in and confirm the tray icon is present and the NodeLink Support entry still opens the chat with no console window.",
+      "Sign in to the dashboard and confirm the Tickets page, a client's Retention section, the assistant widget, and the Wake action on an offline endpoint load for an operator in the right client membership.",
+      "Confirm /docs, /redoc, and /openapi.json are not exposed in production, and that heartbeat, audit sequence, token revocation, and agent revocation behavior are unchanged."
+    ]
+  },
+  "rollback": {
+    "decision_path": [
+      "v0.1.13 adds migrations 0052 through 0054, and all three refuse to downgrade. A rollback to v0.1.12 therefore requires restoring the verified pre-migration 0051 backup and accepting the loss of every write made after that recovery point. This was rehearsed for this tag with server/scripts/plan_release_rollback.py, and the retained plan records status ready, action restore_backup_then_redeploy, restore_required true, current revision 0054, and target revision 0051.",
+      "To roll back, pause rollout and agent self-update, stop the v0.1.13 server, restore the verified 0051 backup with deploy/backup/nodelink-restore.sh into a fresh database, run verify_restore.py against it with --expected-schema-revision 0051, point DATABASE_URL at it, and redeploy the v0.1.12 server, dashboard, and agent or installer artifacts.",
+      "Rolling back removes support tickets, Wake-on-LAN, the schedule pickers and frequency dropdown, the retention-policy UI, and the assistant widget, and reintroduces the v0.1.12 scheduled-task defects, including the PostgreSQL schedule-creation 500. v0.1.13 agents keep working against a v0.1.12 server; they advertise wake-on-lan-v1 but never receive wake_on_lan.",
+      "If artifact, audit, or startup verification fails before any production write after the migration, prefer the restore over a forward fix. Once production writes have accumulated, weigh the data-loss window against a reviewed forward fix."
+    ],
+    "target": {
+      "server": {
+        "tag": "v0.1.12",
+        "commit": "c11f029e55344ded64e94150b47238c96f96d0ac"
+      },
+      "agent": {
+        "version": "0.1.12",
+        "sha256s": {
+          "rmm-agent-windows-amd64.exe": "d12c119a37014a236c6d7c6f85727ea315945db1fd3f4f8aa8d2e5d788003558",
+          "rmm-agent-linux-amd64": "64b4677b56989f7abc3235eb7293bbca4c7425b0baa06906b90d0daff336a041",
+          "rmm-agent-darwin-arm64": "7184a7fdde6bda00c9fdab60057e722c466d6014f005349f790c04de351a13a7"
+        }
+      },
+      "installer": {
+        "filename": "NodeLinkAgentSetup-0.1.12.exe",
+        "sha256": "c40afaffd7eb326f29de9cdc313c17c2869006cc4112847d14404b81fe805136"
+      },
+      "database": {
+        "alembic_revision": "0051",
+        "backup_manifest": {
+          "url": "https://raw.githubusercontent.com/lcolon231/rmm-agent/de0affb12c39c4a2819dee4ba077b7a03959ad42/release-notes/evidence/v0.1.13/nodelink-backup-20261130T020637Z.manifest.json",
+          "sha256": "47c5e69b1982969d3bbc3446e60df0f0cca0de864523c509d9d2eaa1744dd34e"
+        }
+      },
+      "protocols": {
+        "command_envelopes": [
+          "command-v3"
+        ]
+      }
+    }
+  },
+  "security_impact": {
+    "summary": "v0.1.13 adds one signed command kind, wake_on_lan, and two new authenticated surfaces: support ticket intake (agent-credential intake creation and a single-use, hash-stored end-user form token) and operator ticket routes, plus the endpoint wake route. Each reuses the existing operator authentication, tenant boundary, approval policy, and command signing. It fixes a scheduled-task payload-substitution defect and missing client-boundary checks on scheduled-task routes, and extends request-scoped tenant access. It adds no envelope version.",
+    "fixed_vulnerabilities": [
+      "#383 (fixed by #394): an approved library schedule could be edited through PUT /scheduled-tasks/{id} to run any script while still being shown as the approved version, because the payload was neither compared to the version's bytes nor audited. Create and update now refuse a payload that differs from the cited version with 409, and scheduled_task.updated records payload changes.",
+      "#385 (fixed by #393): scheduled-task get, update, delete, toggle, and run-now did not enforce the client boundary, and run-now could fire other due tasks. By-id routes now load through the tenant access module (cross-client is 404 and audited as tenant.access_denied), the list filters to visible tasks, and run-now fires only its own task.",
+      "#327 (#339): agent-keyed management routes now go through one request-scoped tenant access module, and quarantine, restore, and revoke of an agent whose site no longer exists return 404 for a platform admin too instead of being let through by the platform-admin bypass.",
+      "#338: explicit install_updates targets on a fully patched endpoint reported success although nothing requested was installed; they now report failed."
+    ],
+    "new_risks": [
+      "wake_on_lan makes a proxy endpoint send magic packets on its local network. The server chooses at most three online, active same-site proxies advertising wake-on-lan-v1, resolves approval policy against the target, and refuses raw or scheduled wake_on_lan; the agent accepts only a strict payload of MAC addresses.",
+      "Support ticket intake adds a bearer link to the end-user form. Only the token's SHA-256 is stored, the token is single-use and expiring, submitted text is scrubbed, intakes are bounded per hour in the database, and pasted /ticket links are redacted like chat links.",
+      "#24 and #84 remain open. Windows binaries remain unsigned pending Authenticode."
+    ],
+    "operator_actions": [
+      "Verify every artifact checksum and build-provenance attestation before deploying, and continue to expect an unsigned-binary SmartScreen or antivirus prompt until Authenticode signing lands under #24.",
+      "Take and verify a fresh backup of the real 0051 database before running the 0052 to 0054 migrations, and retain it as the rollback recovery point.",
+      "Review library schedules whose payload may differ from their cited version; they keep running until edited.",
+      "Before relying on Wake-on-LAN, enable it in each target's firmware and NIC and keep at least one v0.1.13 agent online per site; see docs/WAKE-ON-LAN.md.",
+      "Keep EXPOSE_OPENAPI false in production and leave RELAY_ROUTING_ENABLED off; no deployable relay service ships in this release."
+    ]
+  },
+  "evidence": {
+    "backup_verification": {
+      "url": "https://raw.githubusercontent.com/lcolon231/rmm-agent/de0affb12c39c4a2819dee4ba077b7a03959ad42/release-notes/evidence/v0.1.13/restore-verification-0051.json",
+      "sha256": "03f0e0190a64301d5afda3bbabd17d9da96c2ba5c4bbb84e2ba3f2933f23b994"
+    },
+    "rollback_rehearsal": {
+      "url": "https://raw.githubusercontent.com/lcolon231/rmm-agent/de0affb12c39c4a2819dee4ba077b7a03959ad42/release-notes/evidence/v0.1.13/rollback-plan-v0113-to-v0112.json",
+      "sha256": "1bfa6a5772b01178b1e8a93dbb6dd820bd36af434234519572d8861c1766f2bb"
+    }
+  }
+}
