@@ -22,6 +22,7 @@ from app.core.script_authorization import (
     authorize_command,
     authorize_site_command,
     decision_audit_detail,
+    denial_code,
 )
 from app.core.tenant_scope import (
     agent_client_filter,
@@ -145,14 +146,30 @@ async def _require_command_authorized(
     )
     await db.commit()
     raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail={
-            "code": (
-                "script_execution_not_authorized"
-                if kind in (CommandKind.powershell, CommandKind.shell)
-                else "command_role_not_authorized"
-            )
-        },
+        status_code=status.HTTP_403_FORBIDDEN, detail={"code": denial_code(kind)}
+    )
+
+
+async def _require_task_authorized(
+    db: AsyncSession, operator: Operator, task: ScheduledTask
+) -> None:
+    """The create-time check, for an operator acting on an existing task.
+
+    Fires run as the creator, so whoever changes a task's script or fires it
+    early must also be allowed to run it. A target that no longer exists is
+    covered only by a global scope.
+    """
+    agent = (
+        await db.get(Agent, task.target_id)
+        if task.target_type == ScheduleTargetType.agent
+        else None
+    )
+    await _require_command_authorized(
+        db,
+        operator,
+        task.kind,
+        agent=agent,
+        site_id=task.target_id if task.target_type == ScheduleTargetType.site else None,
     )
 
 
@@ -382,6 +399,7 @@ async def update_scheduled_task(
     payload_changed = False
     if body.payload is not None and body.payload != task.payload:
         payload_changed = True
+        await _require_task_authorized(db, operator, task)
         if task.script_version_id is not None:
             await _require_schedulable_script(
                 db, task.script_version_id, kind=task.kind, payload=body.payload
@@ -516,6 +534,7 @@ async def run_scheduled_task_now(
     """Manually trigger immediate execution of a scheduled task."""
     task = await access.scheduled_task(task_id, not_found=_not_found(task_id))
     operator = access.operator
+    await _require_task_authorized(db, operator, task)
 
     now = _now()
     # Make the task due now and sweep only it: every other due task is left

@@ -38,22 +38,61 @@ def authorize_command(
 
 def authorize_site_command(
     operator: Operator,
-    site_id: str,
+    site_id: str | None,
     kind: CommandKind,
 ) -> CommandAuthorizationDecision:
     """The same decision for a whole site as the target, e.g. a site schedule.
 
     An agent scope never covers a site: it grants one endpoint, not every
-    endpoint that may join the site later.
+    endpoint that may join the site later. ``site_id`` None (a target that no
+    longer exists) is covered only by a global scope.
     """
     return _authorize(operator, kind, site_id=site_id, agent_id=None)
+
+
+def denial_code(kind: CommandKind) -> str:
+    """The 403 ``code`` for a refused decision on ``kind``, the same on every route."""
+    if kind in (CommandKind.powershell, CommandKind.shell):
+        return "script_execution_not_authorized"
+    if kind in {
+        CommandKind.reboot,
+        CommandKind.shutdown,
+        CommandKind.cancel_power_action,
+    }:
+        return "power_operation_not_authorized"
+    if kind == CommandKind.query_event_log:
+        return "event_log_query_not_authorized"
+    if kind in {CommandKind.scan_packages, CommandKind.install_packages}:
+        return "package_management_not_authorized"
+    if kind == CommandKind.deploy_software:
+        return "software_deployment_not_authorized"
+    if kind in {
+        CommandKind.list_services,
+        CommandKind.control_service,
+        CommandKind.list_processes,
+        CommandKind.terminate_process,
+    }:
+        return "service_process_not_authorized"
+    if kind in {CommandKind.agent_self_update, CommandKind.agent_update_rollback}:
+        return "agent_self_update_not_authorized"
+    if kind in {
+        CommandKind.file_upload,
+        CommandKind.file_download,
+        CommandKind.registry_read,
+        CommandKind.registry_write,
+        CommandKind.registry_delete,
+        CommandKind.remediation_rollback,
+        CommandKind.wake_on_lan,
+    }:
+        return "privileged_remediation_not_authorized"
+    return "command_role_not_authorized"
 
 
 def _authorize(
     operator: Operator,
     kind: CommandKind,
     *,
-    site_id: str,
+    site_id: str | None,
     agent_id: str | None,
 ) -> CommandAuthorizationDecision:
     if operator.role == OperatorRole.readonly:

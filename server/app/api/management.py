@@ -105,6 +105,7 @@ from app.schemas.patch_compliance import (
 from app.core.script_authorization import (
     authorize_command,
     decision_audit_detail,
+    denial_code,
 )
 from app.core.script_identity import resolve_script_identities
 from app.models.models import (
@@ -2300,56 +2301,7 @@ async def dispatch_command(
         await db.commit()
         raise HTTPException(
             status_code=403,
-            detail={
-                "code": (
-                    "script_execution_not_authorized"
-                    if body.kind in (CommandKind.powershell, CommandKind.shell)
-                    else (
-                        "power_operation_not_authorized"
-                        if body.kind in {
-                            CommandKind.reboot,
-                            CommandKind.shutdown,
-                            CommandKind.cancel_power_action,
-                        }
-                        else (
-                            "event_log_query_not_authorized"
-                            if body.kind == CommandKind.query_event_log
-                            else (
-                                "package_management_not_authorized"
-                                if body.kind in {
-                                    CommandKind.scan_packages,
-                                    CommandKind.install_packages,
-                                }
-                                else (
-                                    "software_deployment_not_authorized"
-                                    if body.kind == CommandKind.deploy_software
-                                    else (
-                                        "service_process_not_authorized"
-                                        if body.kind in {
-                                            CommandKind.list_services,
-                                            CommandKind.control_service,
-                                            CommandKind.list_processes,
-                                            CommandKind.terminate_process,
-                                        }
-                                        else (
-                                            "agent_self_update_not_authorized"
-                                            if body.kind in {
-                                                CommandKind.agent_self_update,
-                                                CommandKind.agent_update_rollback,
-                                            }
-                                            else (
-                                                "privileged_remediation_not_authorized"
-                                                if body.kind in _COMMAND_CAPABILITIES
-                                                else "command_role_not_authorized"
-                                            )
-                                        )
-                                    )
-                                )
-                            )
-                        )
-                    )
-                )
-            },
+            detail={"code": denial_code(body.kind)},
         )
     # Trust gate before capability negotiation: no new work may even be queued
     # for an agent the server no longer fully trusts.

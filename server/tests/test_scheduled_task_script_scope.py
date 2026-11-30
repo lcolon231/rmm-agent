@@ -209,9 +209,49 @@ async def test_create_keeps_role_rule_for_admin_only_typed_kind(world):
     )
 
     assert resp.status_code == 403, resp.text
-    assert resp.json()["detail"]["code"] == "command_role_not_authorized"
+    # The same code an interactive dispatch of the kind would get.
+    assert resp.json()["detail"]["code"] == "package_management_not_authorized"
     [denied] = await _audits("command.authorization_denied")
     assert denied.detail["reason"] == "administrator_role_required"
+
+
+@pytest.mark.asyncio
+async def test_payload_update_requires_the_updaters_scope(world):
+    client, ids = world
+    await _set_operator(ids["op"], ScriptExecutionScope.site, ids["site_a"])
+    resp = await client.post("/scheduled-tasks", json=_body("site", ids["site_a"]))
+    task_id = resp.json()["id"]
+    # Without a scope, a new script would still run signed as the creator.
+    await _set_operator(ids["op"], None)
+
+    resp = await client.put(
+        f"/scheduled-tasks/{task_id}", json={"payload": {"script": "Remove-Item C:\\"}}
+    )
+
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"]["code"] == "script_execution_not_authorized"
+    async with AsyncSessionLocal() as db:
+        assert (await db.get(ScheduledTask, task_id)).payload == {"script": "Get-Date"}
+    [denied] = await _audits("command.authorization_denied")
+    assert denied.detail["site_id"] == ids["site_a"]
+    # Changes that leave the script alone stay open to the operator.
+    resp = await client.put(f"/scheduled-tasks/{task_id}", json={"name": "renamed"})
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_run_now_requires_the_callers_scope(world):
+    client, ids = world
+    await _set_operator(ids["op"], ScriptExecutionScope.global_)
+    resp = await client.post("/scheduled-tasks", json=_body("agent", ids["agent_a"]))
+    task_id = resp.json()["id"]
+    await _set_operator(ids["op"], ScriptExecutionScope.agent, ids["agent_b"])
+
+    resp = await client.post(f"/scheduled-tasks/{task_id}/run-now")
+
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"]["code"] == "script_execution_not_authorized"
+    assert await _commands() == []
 
 
 async def _create_due(client, target_type: str, target_id: str, kind: str = "powershell") -> str:

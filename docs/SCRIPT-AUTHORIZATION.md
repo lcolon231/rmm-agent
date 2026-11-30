@@ -84,6 +84,12 @@ skipped agent, and when nothing ran, the task's `last_status` becomes
 `authorization_refused`. To keep a schedule running after its creator leaves,
 recreate it under an operator who holds the scope.
 
+Because a fire runs as the creator, an operator who changes a task's payload,
+or triggers it with run-now, must also pass the create-time check for the
+task's target. Renaming, rescheduling, toggling and deleting are unaffected.
+A refused action returns the same 403 code an interactive dispatch of that
+kind would get.
+
 ## Fail-closed behavior and audit evidence
 
 Authorization runs after the target agent is resolved but before an envelope is
