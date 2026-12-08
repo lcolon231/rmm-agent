@@ -84,8 +84,9 @@ function Start-InstalledTray {
 
 # Tray processes whose image is the install dir's rmm-agent-tray.exe.
 function Get-InstalledTrays {
-    @(Get-CimInstance Win32_Process -Filter "Name = 'rmm-agent-tray.exe'" |
+    $results = @(Get-CimInstance Win32_Process -Filter "Name = 'rmm-agent-tray.exe'" |
         Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $trayPath) })
+    return $results
 }
 
 function Read-Config {
@@ -234,7 +235,7 @@ $v2Source = Split-Path -Parent (Resolve-Path $SetupV2)
 if (Test-Path (Join-Path $v2Source $SidecarName)) { Fail "unexpected $SidecarName beside $SetupV2" }
 Invoke-Setup $SetupV2
 if (-not $tray.WaitForExit(5000)) { Fail 'the install-dir tray was not stopped by the upgrade' }
-if ((Get-InstalledTrays).Count -ne 0) { Fail 'a tray from the install dir is still running after a silent upgrade' }
+if (@(Get-InstalledTrays).Count -ne 0) { Fail 'a tray from the install dir is still running after a silent upgrade' }
 Write-Host '  ok: the running tray was stopped, and a silent upgrade does not relaunch it'
 if ($decoy.HasExited) { Fail 'the upgrade stopped a same-named process outside the install dir' }
 Stop-Process -Id $decoy.Id -Force
