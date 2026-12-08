@@ -125,8 +125,9 @@ Source: "{#AgentExe}"; DestDir: "{app}"; DestName: "rmm-agent.exe"; Flags: ignor
 ; Support shortcuts below launch it, so logon opens no console or Windows
 ; Terminal window. rmm-agent.exe stays the CLI and the service binary.
 Source: "{#TrayExe}"; DestDir: "{app}"; DestName: "rmm-agent-tray.exe"; Flags: ignoreversion
-; The same release binary is extracted to {tmp} only for the read-only upgrade
-; preflight that runs before ssInstall changes the service or install dir.
+; The same release binary is extracted to {tmp} for the read-only upgrade
+; preflight and for stopping running trays (issue #396), both of which run
+; before ssInstall changes the service or install dir.
 Source: "{#AgentExe}"; DestDir: "{tmp}"; DestName: "{#UpgradeValidatorExe}"; Flags: dontcopy
 ; Logo used for the NodeLink Support tray Startup shortcut. The tray binary also
 ; embeds this icon for the notification area; this copy is only for the shortcut.
@@ -144,6 +145,9 @@ Name: "{commonstartup}\NodeLink Support"; Filename: "{app}\rmm-agent-tray.exe"; 
 Name: "{commonprograms}\NodeLink Support"; Filename: "{app}\rmm-agent-tray.exe"; Parameters: "chat"; IconFilename: "{app}\nodelink.ico"; Comment: "Open a NodeLink Support chat"
 
 [UninstallRun]
+; Stop every NodeLink Support tray running from {app}, in all sessions, so the
+; uninstaller can delete rmm-agent-tray.exe and the directory (issue #396).
+Filename: "{app}\rmm-agent.exe"; Parameters: "stop-trays -dir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "StopNodeLinkTrays"
 ; Stop + deregister the service while rmm-agent.exe still exists on disk.
 ; `uninstall` is idempotent (agent code returns success when the service is
 ; absent), so re-running a partial uninstall is safe.
@@ -170,6 +174,9 @@ var
   ConfigPage: TInputQueryWizardPage;
   DetectedInstallMode: Integer;
   InstallModeReason: String;
+  { True when an installed rmm-agent-tray.exe was present and its running
+    trays were stopped before [Files] replaced it (issue #396). }
+  TraysStopped: Boolean;
 
 { Classify the selected install directory immediately before setup changes
   anything. No identity means the normal enrollment path (and a new token) is
@@ -313,6 +320,61 @@ begin
   end;
 end;
 
+{ Stop every NodeLink Support tray running from the install directory, in all
+  sessions, so the Files section can replace rmm-agent-tray.exe (issue #396).
+  The tray never answers Restart Manager's close request, so without this an
+  upgrade stalls on "Setup was unable to automatically close all applications".
+  The new release binary extracted to the temp directory runs the stop, because
+  the installed binary may predate the `stop-trays` verb; it only stops
+  processes whose image is the install directory's tray. }
+function StopRunningTrays: Boolean;
+var
+  Exe, Params: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if not FileExists(ExpandConstant('{app}\rmm-agent-tray.exe')) then
+    exit;
+  ExtractTemporaryFile('{#UpgradeValidatorExe}');
+  Exe := ExpandConstant('{tmp}\{#UpgradeValidatorExe}');
+  Params := 'stop-trays -dir "' + ExpandConstant('{app}') + '"';
+  if not Exec(Exe, Params, ExpandConstant('{tmp}'), SW_HIDE,
+      ewWaitUntilTerminated, ResultCode) then
+  begin
+    Log('Could not run the release agent to stop the NodeLink Support tray');
+    Result := False;
+    exit;
+  end;
+  if ResultCode <> 0 then
+  begin
+    Log('Stopping the NodeLink Support tray failed (exit code ' +
+      IntToStr(ResultCode) + ')');
+    Result := False;
+    exit;
+  end;
+  Log('Stopped any NodeLink Support tray running from the install directory');
+  TraysStopped := True;
+end;
+
+{ After an interactive upgrade, bring the tray back for the user who ran Setup
+  rather than leaving it gone until their next logon. It runs as the original,
+  non-elevated user (the chat pipe admits INTERACTIVE only); a tray already
+  running in that session exits quietly on its single-instance mutex. A silent
+  install may run as SYSTEM, which has no desktop to show a tray on, so there
+  the Startup shortcut brings it back at the next logon. Best-effort. }
+procedure RelaunchTray;
+var
+  ResultCode: Integer;
+begin
+  if (not TraysStopped) or WizardSilent then
+    exit;
+  if ExecAsOriginalUser(ExpandConstant('{app}\rmm-agent-tray.exe'), 'tray',
+      ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    Log('Relaunched the NodeLink Support tray for the user who ran Setup')
+  else
+    Log('Could not relaunch the NodeLink Support tray; it returns at next logon');
+end;
+
 { This is the last fail-closed gate before ssInstall removes the old service
   and [Files] replaces the binary. Returning a message keeps all existing
   runtime files and service registration untouched. It also covers silent
@@ -331,9 +393,20 @@ begin
       'and token-free config, or deliberately uninstall before enrolling again.';
   end;
   if DetectedInstallMode = InstallModeBlocked then
-    Result := InstallModeReason
-  else
-    Result := '';
+  begin
+    Result := InstallModeReason;
+    exit;
+  end;
+  if not StopRunningTrays then
+  begin
+    Result :=
+      'A running NodeLink Support tray could not be closed, so Setup cannot ' +
+      'replace it. Setup has not changed the service or any installed files. ' +
+      'Close NodeLink Support (right-click its tray icon and choose Exit) in ' +
+      'every signed-in session, then run Setup again.';
+    exit;
+  end;
+  Result := '';
 end;
 
 { JsonEscape escapes the characters that would break a JSON string literal.
@@ -436,6 +509,7 @@ begin
     RunAgent('install -config "' + ExpandConstant('{app}\config.json') + '"',
       'Registering the NodeLink Agent service');
     RunAgent('start', 'Starting the NodeLink Agent service');
+    RelaunchTray;
   end;
 end;
 

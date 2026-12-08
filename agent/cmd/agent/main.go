@@ -27,6 +27,7 @@ import (
 	"github.com/lcolon231/rmm/agent/internal/chattray"
 	"github.com/lcolon231/rmm/agent/internal/config"
 	"github.com/lcolon231/rmm/agent/internal/service"
+	"github.com/lcolon231/rmm/agent/internal/trayctl"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=...".
@@ -77,6 +78,8 @@ func main() {
 		runEnroll(args)
 	case "validate-upgrade":
 		runValidateUpgrade(args)
+	case "stop-trays":
+		os.Exit(runStopTrays(args, trayctl.Stop, os.Stdout, os.Stderr))
 	case "version":
 		os.Exit(runVersion(version, args, os.Stdout, os.Stderr))
 	case "install", "uninstall", "start", "stop":
@@ -136,6 +139,30 @@ func runValidateUpgrade(args []string) {
 		os.Exit(1)
 	}
 	fmt.Println("validate-upgrade: ok")
+}
+
+// runStopTrays is the installer's pre-replace step (issue #396): it stops every
+// NodeLink Support tray running from -dir, in any session, so the installer can
+// overwrite rmm-agent-tray.exe. The installer runs the new release binary for
+// this, because the installed one may predate the verb. Returns the exit code.
+func runStopTrays(args []string, stop func(string) (int, error), out, errOut io.Writer) int {
+	fs := flag.NewFlagSet("stop-trays", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	dir := fs.String("dir", "", "install directory whose rmm-agent-tray.exe processes are stopped")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *dir == "" || fs.NArg() != 0 {
+		fmt.Fprintln(errOut, "usage: rmm-agent stop-trays -dir DIR")
+		return 2
+	}
+	n, err := stop(*dir)
+	if err != nil {
+		fmt.Fprintf(errOut, "stop-trays: stopped %d, failed: %v\n", n, err)
+		return 1
+	}
+	fmt.Fprintf(out, "stop-trays: stopped %d\n", n)
+	return 0
 }
 
 func runEnroll(args []string) {
@@ -302,6 +329,7 @@ Usage:
   rmm-agent [run] [-config FILE] [-once]   Run in the foreground (default)
   rmm-agent enroll --server URL [--token-env NAME | --token-file FILE | --token-stdin]
   rmm-agent validate-upgrade [-config FILE] Read-only installer upgrade preflight
+  rmm-agent stop-trays -dir DIR            Stop the support trays running from DIR (installer, Windows)
   rmm-agent version [-expect VERSION]      Print (and optionally assert) the build version
   rmm-agent install   [-config FILE]       Install as a Windows service (auto-start)
   rmm-agent uninstall                      Remove the Windows service (idempotent)
