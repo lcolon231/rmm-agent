@@ -1,0 +1,19 @@
+{
+  "format": "nodelink-release-rollback-plan",
+  "version": 1,
+  "created_at_utc": "2026-12-08T20:56:07.425322+00:00",
+  "status": "ready",
+  "action": "redeploy_without_database_restore",
+  "current_schema_revision": "0054",
+  "backup_schema_revision": "0054",
+  "target": {
+    "server_version": "v0.1.13",
+    "agent_version": "0.1.13",
+    "installer_version": "0.1.13",
+    "schema_revision": "0054"
+  },
+  "agent_rollout_paused": true,
+  "restore_required": false,
+  "data_loss_accepted": false,
+  "reasons": []
+}

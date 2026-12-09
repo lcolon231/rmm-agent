@@ -1,0 +1,152 @@
+{
+  "format": "nodelink-release-note-source-v1",
+  "release": {
+    "tag": "v0.1.14",
+    "title": "NodeLink v0.1.14 lets installer upgrades stop a running Support tray and groups endpoint inventory into cards",
+    "intended_use": "Limited pilot deployment to owned Windows x64 endpoints after the sole repository owner reviewed and accepted the release evidence. This is a fix release on top of v0.1.13 with no database migration. It fixes installer upgrades that stalled on the Inno Setup Restart Manager dialog while the NodeLink Support tray was running (#396): setup now stops every tray running from the install directory, in all sessions, before replacing files, and uninstall does the same. It also groups the dashboard's endpoint Inventory tab into Hardware, Protection, and Software cards with expandable rows (#398). It is not approved for multi-tenant, high-availability, or production multi-region relay claims."
+  },
+  "server": {
+    "tag": "v0.1.14",
+    "deployment": "Deploy source from the exact commit bound to v0.1.14 by the release workflow. v0.1.14 adds no migration: the head stays at 0054, so a v0.1.13 database needs no `alembic upgrade`, and the startup revision guard accepts it unchanged. The server code is unchanged from v0.1.13; the dashboard changes only the endpoint Inventory tab. Deploy order is server, then dashboard, then agents. No new configuration is required."
+  },
+  "agent": {
+    "version": "0.1.14",
+    "artifacts": [
+      "rmm-agent-windows-amd64.exe",
+      "rmm-agent-linux-amd64",
+      "rmm-agent-darwin-arm64"
+    ]
+  },
+  "installer": {
+    "version": "0.1.14",
+    "filename": "NodeLinkAgentSetup-0.1.14.exe"
+  },
+  "database": {
+    "alembic_revision": "0054",
+    "compatible_from": [
+      "0001",
+      "0012",
+      "0029",
+      "0035",
+      "0042",
+      "0044",
+      "0051",
+      "0054"
+    ],
+    "migration_policy": "Migrations are forward-only. v0.1.14 adds no revision: the head stays at 0054, the same schema v0.1.13 shipped. A v0.1.13 database at 0054 needs no migration for this release. A v0.1.12 database at 0051 upgrades through 0052 to 0054 exactly as documented for v0.1.13, after a verified pre-migration backup, and older databases upgrade forward through the same guarded paths documented for v0.1.9 through v0.1.13. Never edit a revision or perform an in-place downgrade."
+  },
+  "protocols": {
+    "command_envelopes": [
+      "command-v3"
+    ],
+    "mixed_version_behavior": "No protocol, envelope, command-kind, or capability change. command-v3 is unchanged and the agent advertises the same capabilities as v0.1.13, including wake-on-lan-v1. The agent binary gains one local CLI verb, `stop-trays -dir DIR`, which the installer runs from the new release binary extracted to its temporary directory, so it works when the installed binary is v0.1.12 or v0.1.13 and lacks the verb. It ends only processes whose image is exactly DIR\\rmm-agent-tray.exe and is never reachable from the server. v0.1.13 and v0.1.14 agents and servers interoperate in any combination."
+  },
+  "known_limitations": [
+    "Installer upgrade over a running tray (#396): the fix ships in this installer, so upgrading to v0.1.14 from v0.1.12 or v0.1.13 needs no manual step. A silent upgrade (/VERYSILENT) does not relaunch the NodeLink Support tray; it returns at the user's next logon, or when they open NodeLink Support from the Start menu. An interactive upgrade relaunches it for the user who ran setup only, not for other signed-in sessions. The interactive upgrade on a real endpoint (no Restart Manager dialog, tray back afterwards) was not performed before tagging; the silent upgrade and uninstall over a running tray are covered by the windows-lifecycle CI job.",
+    "v0.1.13 installer workaround: anyone still installing NodeLinkAgentSetup-0.1.13.exe over v0.1.12 or v0.1.13 must first end rmm-agent-tray.exe in every session (Task Manager, or Stop-Process -Name rmm-agent-tray), then sign out and back in or open NodeLink Support from the Start menu afterwards. Prefer v0.1.14.",
+    "Support tickets (#350, #353): the server, operator dashboard, and end-user form ship, but no agent advertises support-ticket-v1 and the tray has no ticket entry point yet, so end users cannot open a ticket in this release. A ticket gives the end user no way to reply; operators follow up through Start support chat. The dashboard enables that button from the operator's global role, so a per-tenant viewer sees it enabled and gets a 403 on click; the server enforces the rule either way.",
+    "Wake-on-LAN (#369): the live check of waking a real wired endpoint from the dashboard was not performed before release, and the per-target row lock against concurrent duplicate wakes has no automated test. A wake needs a known MAC address from inventory, Wake-on-LAN enabled in the target's firmware and NIC, and a v0.1.13 proxy online in the same site; see docs/WAKE-ON-LAN.md. A wake is marked succeeded only by the target's own heartbeat.",
+    "Library schedules (#383): schedules stored before v0.1.13 are not re-checked against their library version's bytes. One whose payload already differs from its version still runs until it is edited. Execution binding (#382 Phase 1) and script-scope enforcement at create and fire time (#384) are follow-ups.",
+    "Scheduled run-now (#385): scheduled_task.manually_triggered is audited after the scheduler has committed the dispatched commands, and those commands are attributed to the task's creator rather than the operator who pressed run-now.",
+    "Schedule form (#381): the form no longer offers Hourly, monthly runs stop at the 28th, and yearly February runs at the 28th. Existing schedules with cron shapes the form does not build still run and display as raw cron.",
+    "Retention policy UI (#311): the client details page shows and edits the #88 retention policy, but live-server verification is outstanding, so #311 is not closed. Audit events, anchors, and receipts are still never pruned.",
+    "Tenant access (#327): the move to the request-scoped tenant access module is incremental. Routes not yet migrated keep their existing hand-written tenancy checks, and historical audit rows are not backfilled with organization_id, actor, IP, or user agent.",
+    "PowerShell runner (#336): on Linux and macOS the development-only Unix executor still runs PowerShell 7 with its own flags and without -NonInteractive.",
+    "Relays (#87, partial): as in v0.1.12, only the relay control plane and agent routing ship. No deployable relay service exists. Do not describe NodeLink as having production multi-region relays.",
+    "Public API (#72), evidence vault (#81), community scripts (#74), and emergency override (#65) limitations from v0.1.12 are unchanged: no dashboard API-token UI, process-local API-token rate limits, no live S3/MinIO/B2 verification of the vault, no agent-side sandbox for community packages, and a fixed 60-minute override expiry.",
+    "#24: Windows agent and installer artifacts, including rmm-agent-tray.exe, are not Authenticode signed, so SmartScreen or antivirus warnings remain possible. Signed self-update artifacts use the existing Ed25519 command-signing trust, not Authenticode.",
+    "#84: Enrollment and API-token rate limits, counters, and metrics are process-local; no multi-worker or high-availability protection claim is made. The support-ticket hourly intake bound counts database rows and does hold across workers.",
+    "#126: Empty deployments must bootstrap the first client and site through the existing administrative API before using enrollment.",
+    "Endpoint inventory, monitoring, patching, remediation, self-update, Wake-on-LAN proxying, and support chat are Windows-first; Linux and macOS remain development-only builds.",
+    "Alert email and signed webhook delivery are best-effort with process-local state; alert delivery is inert until an operator configures a provider and assigns a monitoring policy containing an offline check.",
+    "#179: an agent's reported version refreshes only on a successful authenticated heartbeat, so an offline, quarantined, or unauthenticated endpoint keeps displaying its last recorded version.",
+    "Agent self-update is disabled by default and must be explicitly enrolled into a channel and targeted by an admin-authorized rollout; it never applies itself without an operator-published, signed release.",
+    "Bounded credential reattachment is limited by agent_credential_reattach_window_seconds, 30 days by default; an endpoint powered off longer than that window still requires manual re-enrollment.",
+    "This manifest's rollback evidence was produced against a disposable local PostgreSQL 18.4 cluster seeded with a representative dataset, not against a production database. The cluster was migrated to 0054 and seeded with v0.1.13 code, backed up with deploy/backup/nodelink-backup.sh, restored into an empty database, and verified with verify_restore.py at 0054. It is the first 0054 recovery-point evidence. v0.1.14 adds no migration, so a rollback needs no restore; before promoting, still take and verify a fresh backup of the real 0054 database and keep it as the recovery point."
+  ],
+  "upgrade": {
+    "prerequisites": [
+      "Pause enrollment, command dispatch, scheduled-task execution, agent self-update rollouts, server promotion, and external agent rollout automation.",
+      "Take a fresh verified backup of the live database with deploy/backup/nodelink-backup.sh, restore it into a disposable database, and confirm verify_restore.py reports verified at 0054. v0.1.14 adds no migration, but the backup is still the recovery point if a later forward fix is needed. A deployment still at v0.1.12 (0051) follows the v0.1.13 upgrade prerequisites first, including its 0051 backup.",
+      "Confirm the HTTPS public URL, the server-only dashboard API URL, and support_chat_base_url are configured and reachable over HTTPS. Leave RELAY_ROUTING_ENABLED, EVIDENCE_VAULT_BACKEND, and EXPOSE_OPENAPI at their defaults unless that subsystem is deliberately being enabled.",
+      "Verify every release artifact checksum and GitHub build-provenance attestation, and confirm each agent binary reports 0.1.14 via `rmm-agent version -expect 0.1.14` rather than the unstamped 0.1.0-dev fallback."
+    ],
+    "steps": [
+      "Confirm Alembic current reports 0054 on the live database; no `alembic upgrade` is needed from v0.1.13.",
+      "Deploy the server from the workflow-bound v0.1.14 source commit, then the dashboard, before touching agents.",
+      "Run the checksum-verified Windows installer interactively on one owned canary endpoint with the NodeLink Support tray running, before expanding the rollout. No manual tray step is needed. The installer upgrades in place and keeps the agent's identity and credentials.",
+      "Leave every agent's update_channel unset (the default) until self-update has been separately qualified on the pilot topology."
+    ],
+    "verification": [
+      "Confirm Alembic current reports 0054, and that health, readiness, metrics, login, and the production configuration checks pass over verified HTTPS.",
+      "On the canary, confirm the interactive upgrade completes with no \"Setup was unable to automatically close all applications\" dialog, and that the tray icon is back afterwards without signing out.",
+      "Confirm the upgraded canary keeps its agent ID and credentials, reports agent version 0.1.14 after its first heartbeat, and that NodeLink Support still opens the chat with no console window.",
+      "Open an endpoint's Inventory tab and confirm the Hardware, Protection, and Software cards render, that rows expand to the full reading and history, and that never-reported sections read Never reported.",
+      "Confirm /docs, /redoc, and /openapi.json are not exposed in production, and that heartbeat, audit sequence, token revocation, and agent revocation behavior are unchanged."
+    ]
+  },
+  "rollback": {
+    "decision_path": [
+      "v0.1.14 adds no database migration, so a rollback to v0.1.13 is a redeploy with no database restore and no data loss. The current schema (0054) already equals the v0.1.13 target schema (0054). This was rehearsed for this tag with server/scripts/plan_release_rollback.py, and the retained plan records status ready, action redeploy_without_database_restore, and restore_required false.",
+      "To roll back, pause rollout and agent self-update, redeploy the v0.1.13 server, dashboard, and agent or installer artifacts, and let endpoints pick up the v0.1.13 binary; no database action is taken.",
+      "Rolling back restores the flat per-section Inventory tab and reintroduces the installer defect: installing NodeLinkAgentSetup-0.1.13.exe over a running tray stalls on the Restart Manager dialog, so end rmm-agent-tray.exe in every session before running it.",
+      "If artifact, audit, or startup verification fails, keep promotion blocked and continue with a reviewed forward fix rather than a rollback, since no schema pressure forces one."
+    ],
+    "target": {
+      "server": {
+        "tag": "v0.1.13",
+        "commit": "3e4c29e2169f7f26e7449b16671de8deddd3f400"
+      },
+      "agent": {
+        "version": "0.1.13",
+        "sha256s": {
+          "rmm-agent-windows-amd64.exe": "ea400b13c5cf70b0ffef4ca230cdf1eba3241ab0ebcb6af303c4af4ace748b91",
+          "rmm-agent-linux-amd64": "124b5b9b28b64aa2a1c059086a1ff3986cc405c04d41584d870f83cb3d9f2cff",
+          "rmm-agent-darwin-arm64": "5848e95ad4f8e931a0e106e3782ec873a4f77947841bdb5ad19c23973ec004c9"
+        }
+      },
+      "installer": {
+        "filename": "NodeLinkAgentSetup-0.1.13.exe",
+        "sha256": "82c3d42bd44cd956f216a37dbc12e6a9e00face30356381d202115ca20a9c3a8"
+      },
+      "database": {
+        "alembic_revision": "0054",
+        "backup_manifest": {
+          "url": "https://raw.githubusercontent.com/lcolon231/rmm-agent/bd59f911d70390e3b80c876a28df6de140b24953/release-notes/evidence/v0.1.14/nodelink-backup-20261208T205553Z.manifest.json",
+          "sha256": "cd13e945fbf730038fc870a1c7d321e2022c764a7272183631954bf76479c48c"
+        }
+      },
+      "protocols": {
+        "command_envelopes": [
+          "command-v3"
+        ]
+      }
+    }
+  },
+  "security_impact": {
+    "summary": "v0.1.14 adds no network surface, command kind, capability, route, or migration. The installer and uninstaller now terminate NodeLink Support tray processes through a new local agent verb, stop-trays, scoped to the exact install-directory tray image. The dashboard change is presentation only.",
+    "fixed_vulnerabilities": [
+      "None. #396 is an availability and upgrade-reliability fix, not a security fix: an upgrade over a running tray stalled on the Restart Manager dialog, and choosing Ignore could leave the old tray binary in place."
+    ],
+    "new_risks": [
+      "stop-trays runs elevated from the installer and terminates processes in every session. It matches only an image path equal to rmm-agent-tray.exe in the install directory (case- and separator-normalized), re-reads the image path after opening each PID so a reused PID cannot redirect the kill, and is a local CLI verb only, never a server-dispatched command. If a matching tray cannot be stopped, setup refuses before changing the service or files.",
+      "The interactive-upgrade tray relaunch runs as the user who started setup, non-elevated, so the tray keeps its INTERACTIVE-only support pipe boundary.",
+      "#24 and #84 remain open. Windows binaries remain unsigned pending Authenticode."
+    ],
+    "operator_actions": [
+      "Verify every artifact checksum and build-provenance attestation before deploying, and continue to expect an unsigned-binary SmartScreen or antivirus prompt until Authenticode signing lands under #24.",
+      "Use NodeLinkAgentSetup-0.1.14.exe rather than 0.1.13 for any upgrade from v0.1.12 or v0.1.13; if 0.1.13 must be installed, end rmm-agent-tray.exe in every session first.",
+      "Keep EXPOSE_OPENAPI false in production and leave RELAY_ROUTING_ENABLED off; no deployable relay service ships in this release."
+    ]
+  },
+  "evidence": {
+    "backup_verification": {
+      "url": "https://raw.githubusercontent.com/lcolon231/rmm-agent/bd59f911d70390e3b80c876a28df6de140b24953/release-notes/evidence/v0.1.14/restore-verification-0054.json",
+      "sha256": "8ad3ec1b98f506cc1be2db569a7c8f4f683837434a747240c0ea74c6f47a5315"
+    },
+    "rollback_rehearsal": {
+      "url": "https://raw.githubusercontent.com/lcolon231/rmm-agent/bd59f911d70390e3b80c876a28df6de140b24953/release-notes/evidence/v0.1.14/rollback-plan-v0114-to-v0113.json",
+      "sha256": "f747d9ac20d5a9c89c6a3e64adf340f083f582d5b518c771d01123b0028fc953"
+    }
+  }
+}
