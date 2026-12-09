@@ -22,8 +22,12 @@ export type InventoryGroupId = "hardware" | "protection" | "software" | "other";
 export type InventorySummaryRow = {
   section: string;
   label: string;
-  /** One-line reading of the section, or why there is none. */
+  /** Short primary reading of the section, or why there is none. */
   value: string;
+  /** Secondary lines under the value (free space, primary IP, one per administrator). */
+  detail: string[];
+  /** The raw string, when `value` is a cleaned-up version of it (CPU trademark marks). */
+  title: string | null;
   /**
    * Health judgement, set only where the schema defines one (antivirus off,
    * system volume unencrypted, ...). Hardware and software rows have none, so
@@ -105,22 +109,52 @@ function joined(parts: (string | null)[]): string | null {
   return present.length ? present.join(" · ") : null;
 }
 
-type Reading = { value: string | null; tone: SummaryTone | null };
+type Reading = { value: string | null; tone: SummaryTone | null; detail?: string[]; title?: string | null };
 type Blocked = { value: string; tone: SummaryTone };
-const plain = (value: string | null): Reading => ({ value, tone: null });
+
+function lines(detail: (string | null)[]): string[] {
+  return detail.filter((line): line is string => line !== null);
+}
+
+const plain = (value: string | null, detail: (string | null)[] = []): Reading => ({ value, tone: null, detail: lines(detail) });
 
 function isSystemMount(mount: string | null): boolean {
   return mount !== null && /^c:\\?$/i.test(mount);
 }
 
+/** "HP" + "HP OmniBook X" reads "HP OmniBook X", not "HP HP OmniBook X". */
+function modelName(manufacturer: string | null, model: string | null): string | null {
+  if (manufacturer && model) {
+    const lower = model.toLowerCase();
+    const prefix = manufacturer.toLowerCase();
+    return lower === prefix || lower.startsWith(`${prefix} `) ? model : `${manufacturer} ${model}`;
+  }
+  return model ?? manufacturer;
+}
+
+/** Display only: "Intel(R) Core(TM) Ultra 7" reads "Intel Core Ultra 7"; the raw name stays in `title`. */
+export function cleanProcessorName(name: string): string {
+  return name.replace(/\((?:R|TM|C)\)|[®™©]/gi, "").replace(/\s+/g, " ").trim();
+}
+
+/** Administrators listed one per line; past this the rest are a count, the full list one click away. */
+const ADMIN_LINES = 5;
+
 const SUMMARIES: Record<string, (payload: Payload) => Reading> = {
-  system: (p) => plain(joined([[text(p.manufacturer), text(p.model)].filter(Boolean).join(" ") || null, text(p.chassis)])),
+  system: (p) => {
+    const name = modelName(text(p.manufacturer), text(p.model));
+    return name ? plain(name, [text(p.chassis)]) : plain(text(p.chassis));
+  },
 
   cpu: (p) => {
     const physical = count(p.physical_cores);
     const logical = count(p.logical_cores);
     const cores = physical !== null ? `${plural(physical, "core")}${logical !== null && logical !== physical ? ` / ${logical} threads` : ""}` : null;
-    return plain(joined([text(p.name), cores]));
+    const raw = text(p.name);
+    const name = raw ? cleanProcessorName(raw) || raw : null;
+    // With no name the core count is the only reading, so it moves up.
+    if (name === null) return plain(cores);
+    return { ...plain(name, [cores]), title: name !== raw ? raw : null };
   },
 
   memory: (p) => {
@@ -135,12 +169,9 @@ const SUMMARIES: Record<string, (payload: Payload) => Reading> = {
     const system = list(p.volumes).find((volume) => isSystemMount(text(volume.mount_point)));
     const free = system ? count(system.free_bytes) : null;
     const total = system ? count(system.size_bytes) : null;
-    return plain(
-      joined([
-        disks.length ? `${plural(disks.length, "disk")}${size ? `, ${formatCapacity(size)}` : ""}` : null,
-        free !== null && total !== null ? `C: ${formatCapacity(free)} free of ${formatCapacity(total)}` : null,
-      ]),
-    );
+    const disksLine = disks.length ? joined([plural(disks.length, "disk"), size ? formatCapacity(size) : null]) : null;
+    const systemLine = free !== null && total !== null ? `C: ${formatCapacity(free)} free of ${formatCapacity(total)}` : null;
+    return disksLine ? plain(disksLine, [systemLine]) : plain(systemLine);
   },
 
   network: (p) => {
@@ -149,7 +180,7 @@ const SUMMARIES: Record<string, (payload: Payload) => Reading> = {
       .flatMap((adapter) => (Array.isArray(adapter.addresses) ? adapter.addresses : []))
       .map(text)
       .find((candidate) => candidate !== null && /^\d{1,3}(\.\d{1,3}){3}$/.test(candidate));
-    return plain(joined([adapters.length ? plural(adapters.length, "adapter") : null, address ?? null]));
+    return adapters.length ? plain(plural(adapters.length, "adapter"), [address ?? null]) : plain(address ?? null);
   },
 
   security_bitlocker: (p) => {
@@ -169,18 +200,20 @@ const SUMMARIES: Record<string, (payload: Payload) => Reading> = {
     const others = Array.isArray(p.third_party_products) ? p.third_party_products.map(text).filter(Boolean) : [];
     switch (p.provider_state) {
       case "disabled":
-        return { value: "Off — no active antivirus", tone: "crit" };
+        return { value: "Off", tone: "crit", detail: ["No active antivirus"] };
       case "active": {
-        if (p.realtime_protection_enabled === false) return { value: "On, but real-time protection is off", tone: "warn" };
+        if (p.realtime_protection_enabled === false) return { value: "On", tone: "warn", detail: ["Real-time protection is off"] };
         const age = count(p.antivirus_signature_age_hours);
-        if (age !== null && age > STALE_SIGNATURE_HOURS) return { value: `On, signatures ${Math.floor(age / 24)} days old`, tone: "warn" };
-        return { value: age !== null ? `On, signatures ${age < 24 ? "under a day" : `${Math.floor(age / 24)}d`} old` : "On", tone: "ok" };
+        if (age === null) return { value: "On", tone: "ok" };
+        const days = Math.floor(age / 24);
+        if (age > STALE_SIGNATURE_HOURS) return { value: "On", tone: "warn", detail: [`Signatures ${plural(days, "day")} old`] };
+        return { value: "On", tone: "ok", detail: [`Signatures ${days < 1 ? "< 1 day" : plural(days, "day")} old`] };
       }
       case "passive":
       case "third_party":
         return others.length
-          ? { value: `Standing down for ${others.join(", ")}`, tone: "ok" }
-          : { value: "Standing down; primary antivirus not identified", tone: "off" };
+          ? { value: "Standing down", tone: "ok", detail: [`For ${others.join(", ")}`] }
+          : { value: "Standing down", tone: "off", detail: ["Primary antivirus not identified"] };
       default:
         return { value: "Role could not be determined", tone: "off" };
     }
@@ -203,9 +236,10 @@ const SUMMARIES: Record<string, (payload: Payload) => Reading> = {
   local_administrators: (p) => {
     const names = list(p.members).map((member) => text(member.name)).filter((name): name is string => name !== null);
     if (!names.length) return { value: "No members reported", tone: "off" };
-    const shown = names.slice(0, 2).join(", ");
     // Who should be an administrator is site policy, so membership is shown, not judged.
-    return plain(`${plural(names.length, "member")}: ${shown}${names.length > 2 ? `, +${names.length - 2}` : ""}`);
+    const shown = names.length > ADMIN_LINES ? names.slice(0, ADMIN_LINES - 1) : names;
+    const rest = names.length - shown.length;
+    return plain(plural(names.length, "member"), [...shown, rest ? `+${rest} more` : null]);
   },
 
   installed_software: (p) => plain(plural(list(p.entries).length, "application")),
@@ -234,10 +268,16 @@ function statusReading(status: InventorySectionStatus): Blocked | null {
 
 export function summarizeSection(record: InventorySectionRecord): Omit<InventorySummaryRow, "label" | "record"> {
   const blocked = statusReading(record.status);
-  if (blocked) return { section: record.section, ...blocked };
+  if (blocked) return { section: record.section, ...blocked, detail: [], title: null };
   const summarize = SUMMARIES[record.section];
   const reading = summarize ? summarize(record.payload ?? {}) : plain(null);
-  return { section: record.section, value: reading.value ?? "No details reported", tone: reading.tone };
+  return {
+    section: record.section,
+    value: reading.value ?? "No details reported",
+    tone: reading.tone,
+    detail: reading.value === null ? [] : (reading.detail ?? []),
+    title: reading.title ?? null,
+  };
 }
 
 /**
@@ -254,7 +294,7 @@ export function groupInventory(sections: InventorySectionRecord[], missing: stri
     placed.add(section);
     const record = bySection.get(section);
     if (record) return { ...summarizeSection(record), label, record };
-    if (missingSet.has(section)) return { section, label, value: "Never reported", tone: "off", record: null };
+    if (missingSet.has(section)) return { section, label, value: "Never reported", tone: "off", detail: [], title: null, record: null };
     return null;
   };
 

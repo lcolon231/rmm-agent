@@ -125,7 +125,9 @@ export default async function EndpointInventoryPage({
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
+        // Cards drop to fewer columns before they get too narrow to read; `min()` keeps
+        // a single card from overflowing a phone-width page.
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(22rem,100%),1fr))] items-start gap-6">
           {groups.map((group) => (
             <InventoryGroupCard endpointId={endpointId} group={group} key={group.id} />
           ))}

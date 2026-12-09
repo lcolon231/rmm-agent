@@ -53,7 +53,7 @@ function OperatorMenu({ operator, onSignOut }: { operator: DashboardOperator; on
 
   const role = operatorRoleLabel(operator.role);
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative shrink-0">
       <button
         type="button"
         aria-expanded={open}
@@ -114,7 +114,8 @@ export function TopBar({ operator, scope, navExpanded, onToggleNav, alertCount, 
         <span className="hidden min-[1100px]:inline">Viewing · </span>
         <span className="font-semibold text-(--ink)">{scope.client}</span> · {scope.site}
       </p>
-      <form role="search" action="/endpoints" method="get" className="relative min-w-[160px] max-w-[480px] flex-1 min-[720px]:min-w-[200px]">
+      {/* On the narrowest phones the search gives way, so the account menu never leaves the screen. */}
+      <form role="search" action="/endpoints" method="get" className="relative min-w-0 max-w-[480px] flex-1 min-[400px]:min-w-[160px] min-[720px]:min-w-[200px]">
         <Search size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-(--muted)" />
         <input
           type="search"
@@ -125,7 +126,8 @@ export function TopBar({ operator, scope, navExpanded, onToggleNav, alertCount, 
           className={cx("h-10 w-full rounded-lg border border-transparent bg-(--fog) pr-3 pl-9 text-sm text-(--ink) focus:border-(--line-strong) focus:bg-(--paper)", focusRing)}
         />
       </form>
-      <div className="flex-1" />
+      {/* Below 400px the search already fills the row; the spacer would only add a gap. */}
+      <div className="hidden flex-1 min-[400px]:block" />
       <Link
         href="/alerts"
         aria-label={alertCount ? `Alerts, ${alertCount} open` : "Alerts"}
