@@ -355,8 +355,12 @@ async def test_scheduler_applies_patch_gate(client):
     })
     now = datetime.now(timezone.utc)
 
+    async with AsyncSessionLocal() as db:
+        creator_id = (await db.execute(select(Operator.id).where(Operator.email == "patch-op@nodelink.test"))).scalar_one()
+
     def install_task(target_id):
         return ScheduledTask(
+            created_by_operator_id=creator_id,
             id=str(uuid4()), name="Nightly patch", enabled=True,
             target_type=ScheduleTargetType.agent, target_id=target_id,
             cron_expression="0 * * * *", timezone="UTC", kind=CommandKind.install_updates,

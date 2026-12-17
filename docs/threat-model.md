@@ -243,6 +243,18 @@ schedules stored before that check, and re-checking runnability when a
 schedule fires and when a command is delivered.
 See [`SCRIPT-LIBRARY.md`](SCRIPT-LIBRARY.md).
 
+**Scheduled-task authorization (#384).** Threat: a schedule outlives the grant
+that justified it, or is created or edited by someone without one, and keeps
+running signed commands attributed to its creator. Controls: create and any
+payload edit run the same role + explicit script-scope decision as an
+interactive dispatch against the acting operator (refusals are 403 and
+`command.authorization_denied`); every fire re-reads the creator and
+re-evaluates their current role and scope per agent, refusing a missing or
+disabled creator, and records `scheduled_task.authorization_refused` with no
+payload. Residual risk: fire time does not re-check the creator's client
+membership, and a schedule edited by a scoped operator still runs attributed
+to its creator.
+
 **Community package trust boundary (#74).** Third-party publishers are a new
 principal: they hold Ed25519 signing keys an admin registered for one namespace.
 Threats and controls: a *tampered package* fails the content digest or

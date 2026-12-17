@@ -251,6 +251,16 @@ emails the alert recipients and records the outcome; the override stays open
 until a different administrator reviews it. Scheduled tasks and shells remain
 refused. See [`EMERGENCY-OVERRIDES.md`](EMERGENCY-OVERRIDES.md).
 
+A scheduled task is a deferred dispatch and clears ordinary command
+authorization twice (issue #384). At create, and whenever its payload changes,
+the acting operator's role and explicit script scope must cover the target (a
+site target is covered only by a `global` scope or that site's scope). Each
+time it fires, the scheduler re-reads the creating operator and re-evaluates
+their *current* role and scope per target agent before signing anything; a
+revoked or narrowed grant, a demotion, or a deleted or disabled creator skips
+the agent and records `scheduled_task.authorization_refused`. See
+[`SCRIPT-AUTHORIZATION.md`](SCRIPT-AUTHORIZATION.md).
+
 Controlled remediation preserves polling and the signed command/result
 contract. Both server and agent validate fixed managed file roots and the
 `Software\\NodeLink\\Managed` HKLM/HKCU subtree. The endpoint rejects device,

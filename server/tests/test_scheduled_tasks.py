@@ -40,6 +40,7 @@ from app.models.models import (  # noqa: E402
     ScheduleMisfirePolicy,
     ScheduleTargetType,
     ScheduledTask,
+    ScriptExecutionScope,
     ScriptLanguage,
     ScriptLibraryItem,
     ScriptReviewState,
@@ -62,6 +63,8 @@ async def client():
                 password_hash=hash_password("admin-password"),
                 role=OperatorRole.admin,
                 is_platform_admin=True,
+                # Scheduling a script needs the explicit grant (issue #384).
+                script_execution_scope=ScriptExecutionScope.global_,
             )
         )
         db.add(
@@ -191,9 +194,15 @@ async def test_scheduler_engine_site_target_and_concurrency(client):
         agent2 = Agent(id=str(uuid4()), site_id=site.id, token_hash=str(uuid4()), hostname="host-2", os="Win11", trust_state=AgentTrustState.active)
         db.add_all([org, site, agent1, agent2])
         await db.commit()
+        creator_id = (
+            await db.execute(
+                select(Operator.id).where(Operator.email == "sched-admin@nodelink.test")
+            )
+        ).scalar_one()
 
         now = datetime.now(timezone.utc)
         due_task = ScheduledTask(
+            created_by_operator_id=creator_id,
             id=str(uuid4()),
             name="Site Scheduled Task",
             enabled=True,

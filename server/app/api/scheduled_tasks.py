@@ -18,6 +18,12 @@ from app.core import community_packages as community_trust
 from app.core.clientip import client_ip
 from app.core.database import get_db
 from app.core.scheduler import compute_next_run, dispatch_scheduled_tasks_once
+from app.core.script_authorization import (
+    authorize_command,
+    authorize_site_command,
+    decision_audit_detail,
+    not_authorized_code,
+)
 from app.core.tenant_scope import (
     agent_client_filter,
     assert_agent_visible,
@@ -157,6 +163,54 @@ async def _require_schedulable_script(
         )
 
 
+async def _require_target_authorized(
+    db: AsyncSession,
+    operator: Operator,
+    *,
+    kind: CommandKind,
+    agent: Agent | None,
+    site: Site | None,
+) -> None:
+    """Refuse (403, audited) a schedule the operator could not dispatch now.
+
+    A schedule is a deferred dispatch, so it clears the same role and explicit
+    script-scope policy an interactive run does (issue #384). Pass the agent
+    for an agent target or the site for a site target. The scheduler re-checks
+    the creator's *current* grant every time the task fires.
+    """
+    if agent is not None:
+        decision = authorize_command(operator, agent, kind)
+        detail = decision_audit_detail(
+            decision, operator=operator, agent=agent, kind=kind
+        )
+    elif site is not None:
+        decision = authorize_site_command(operator, site.id, kind)
+        detail = decision_audit_detail(
+            decision, operator=operator, site_id=site.id, kind=kind
+        )
+    else:
+        # The target is gone: nothing can be dispatched to it, so there is no
+        # decision to make (the scheduler resolves no agents for it either).
+        return
+    if decision.allowed:
+        return
+    # The denial audit is the only mutation; commit it before the 403 so the
+    # request rollback does not discard it.
+    await audit.record(
+        db,
+        action="command.authorization_denied",
+        actor=operator.email,
+        actor_user_id=operator.id,
+        agent_id=agent.id if agent is not None else None,
+        detail=detail,
+    )
+    await db.commit()
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={"code": not_authorized_code(kind)},
+    )
+
+
 @router.get("", response_model=ScheduledTaskListOut)
 async def list_scheduled_tasks(
     page: int = Query(1, ge=1),
@@ -212,6 +266,8 @@ async def create_scheduled_task(
     # Verify target existence and tenant membership. A cross-tenant target is
     # indistinguishable from a missing one (404), so an operator cannot schedule
     # a task against another tenant's agent or site.
+    agent: Agent | None = None
+    site: Site | None = None
     if body.target_type == ScheduleTargetType.agent:
         agent = (
             await db.execute(select(Agent).where(Agent.id == body.target_id))
@@ -240,6 +296,14 @@ async def create_scheduled_task(
             minimum=ClientRole.client_operator,
             detail=f"Target site {body.target_id} not found",
         )
+
+    await _require_target_authorized(
+        db,
+        operator,
+        kind=body.kind,
+        agent=agent,
+        site=site,
+    )
 
     if body.script_version_id is not None:
         await _require_schedulable_script(
@@ -325,6 +389,24 @@ async def update_scheduled_task(
     payload_changed = False
     if body.payload is not None and body.payload != task.payload:
         payload_changed = True
+        # A new payload is a new dispatch decision. Without this an operator
+        # with no grant could swap the script of a task that then runs under
+        # its creator's scope and name (issue #384).
+        await _require_target_authorized(
+            db,
+            operator,
+            kind=task.kind,
+            agent=(
+                await db.get(Agent, task.target_id)
+                if task.target_type == ScheduleTargetType.agent
+                else None
+            ),
+            site=(
+                await db.get(Site, task.target_id)
+                if task.target_type == ScheduleTargetType.site
+                else None
+            ),
+        )
         if task.script_version_id is not None:
             await _require_schedulable_script(
                 db, task.script_version_id, kind=task.kind, payload=body.payload

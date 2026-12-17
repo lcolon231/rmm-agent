@@ -80,6 +80,23 @@ The following hash-chained events are retained:
   including operator, role, command kind, target site/agent, policy, and
   decision reason.
 
+## Scheduled tasks
+
+A scheduled task is a deferred dispatch and clears the same policy twice:
+
+- **At create.** The creating operator's role and scope must cover the target.
+  An agent target is checked like an interactive run. A site target is covered
+  by a `global` scope or a `site` scope for that site; an `agent` scope never
+  covers a site. A refusal returns HTTP 403 (`script_execution_not_authorized`
+  for scripts) and records `command.authorization_denied`.
+- **Each time it fires.** The scheduler re-reads the creator and evaluates the
+  creator's *current* role and scope against every target agent. Revoking or
+  narrowing a grant, or demoting the creator from admin, stops their schedules
+  on the next run. A task whose creator was deleted or disabled is also
+  refused. Each refused agent is skipped and recorded as
+  `scheduled_task.authorization_refused` (task, agent, kind, policy, reason).
+  When nothing ran, the task's `last_status` is `authorization_refused`.
+
 Authorization events never contain the command payload or script. Successful
 dispatch continues to create the existing `command.dispatched` event with
 payload key names and an envelope digest, not payload values.

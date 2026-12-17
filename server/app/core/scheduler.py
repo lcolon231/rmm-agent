@@ -19,6 +19,10 @@ from app.core.command_envelope import (
     format_command_time,
     select_command_envelope_version,
 )
+from app.core.script_authorization import (
+    CommandAuthorizationDecision,
+    authorize_command,
+)
 from app.core.security import active_signing_key, sign_command
 from app.models.models import (
     Agent,
@@ -26,6 +30,7 @@ from app.models.models import (
     Command,
     CommandKind,
     CommandStatus,
+    Operator,
     ScheduleConcurrencyPolicy,
     ScheduleMisfirePolicy,
     ScheduleTargetType,
@@ -139,6 +144,34 @@ def compute_next_run(cron_expr: str, tz_name: str, base_dt: datetime) -> datetim
     raise ValueError("No matching run time found for cron expression")
 
 
+async def _load_creator(db: AsyncSession, operator_id: str | None) -> Operator | None:
+    """The task's creator as stored now, or None when there is none."""
+    if operator_id is None:
+        return None
+    return (
+        await db.execute(
+            select(Operator)
+            .where(Operator.id == operator_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
+def _authorize_creator(
+    creator: Operator | None, agent: Agent, kind: CommandKind
+) -> CommandAuthorizationDecision:
+    """Authorize one scheduled run against the creator's current grant."""
+    if creator is None:
+        return CommandAuthorizationDecision(
+            allowed=False, policy="scheduled_task_creator", reason="creator_missing"
+        )
+    if creator.disabled:
+        return CommandAuthorizationDecision(
+            allowed=False, policy="scheduled_task_creator", reason="creator_disabled"
+        )
+    return authorize_command(creator, agent, kind)
+
+
 async def dispatch_scheduled_tasks_once(
     db: AsyncSession,
     now: datetime | None = None,
@@ -233,7 +266,32 @@ async def dispatch_scheduled_tasks_once(
         # An approval-gated kind is refused per agent; the flag survives the
         # loop so the task's recorded status says why nothing ran.
         task_approval_refused = False
+        task_authorization_refused = False
+        # Each run is signed and attributed to the creator, so it must clear
+        # the creator's *current* role and script scope (issue #384): revoking
+        # a grant, demoting, disabling or deleting the operator stops their
+        # schedules. Re-read so a grant changed since the session loaded it
+        # is not served from the identity map.
+        creator = await _load_creator(db, task.created_by_operator_id)
         for agent in target_agents:
+            decision = _authorize_creator(creator, agent, task.kind)
+            if not decision.allowed:
+                await audit.record(
+                    db,
+                    action="scheduled_task.authorization_refused",
+                    actor="system",
+                    agent_id=agent.id,
+                    detail={
+                        "scheduled_task_id": task.id,
+                        "agent_id": agent.id,
+                        "kind": task.kind.value,
+                        "policy": decision.policy,
+                        "reason": decision.reason,
+                    },
+                )
+                task_authorization_refused = True
+                skipped_count += 1
+                continue
             # Two-person authorization (issue #64). An unattended run cannot
             # obtain approval from two live identities at fire time, and
             # pre-approving every future occurrence would defeat the control's
@@ -405,6 +463,8 @@ async def dispatch_scheduled_tasks_once(
         task.last_status = (
             "dispatched"
             if task_dispatched_any
+            else "authorization_refused"
+            if task_authorization_refused
             else "approval_required"
             if task_approval_refused
             else "skipped"

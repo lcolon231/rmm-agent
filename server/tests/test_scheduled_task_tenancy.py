@@ -47,9 +47,12 @@ from app.models.models import (  # noqa: E402
 )
 
 
-def _task(name: str, target_type: ScheduleTargetType, target_id: str) -> ScheduledTask:
+def _task(
+    name: str, target_type: ScheduleTargetType, target_id: str, creator_id: str
+) -> ScheduledTask:
     now = datetime.now(timezone.utc)
     return ScheduledTask(
+        created_by_operator_id=creator_id,
         name=name,
         target_type=target_type,
         target_id=target_id,
@@ -110,12 +113,12 @@ async def tenancy():
         db.add_all([agent_a, agent_b])
         await db.flush()
 
-        task_a_agent = _task("A agent task", ScheduleTargetType.agent, agent_a.id)
-        task_a_site = _task("A site task", ScheduleTargetType.site, site_a.id)
-        task_b_agent = _task("B agent task", ScheduleTargetType.agent, agent_b.id)
-        task_b_site = _task("B site task", ScheduleTargetType.site, site_b.id)
+        task_a_agent = _task("A agent task", ScheduleTargetType.agent, agent_a.id, platform.id)
+        task_a_site = _task("A site task", ScheduleTargetType.site, site_a.id, platform.id)
+        task_b_agent = _task("B agent task", ScheduleTargetType.agent, agent_b.id, platform.id)
+        task_b_site = _task("B site task", ScheduleTargetType.site, site_b.id, platform.id)
         # Its agent is gone: the task has no client any more.
-        task_orphan = _task("Orphan task", ScheduleTargetType.agent, "gone-agent")
+        task_orphan = _task("Orphan task", ScheduleTargetType.agent, "gone-agent", platform.id)
         db.add_all([
             task_a_agent, task_a_site, task_b_agent, task_b_site, task_orphan,
         ])
