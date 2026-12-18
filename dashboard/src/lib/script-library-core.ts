@@ -232,6 +232,11 @@ export function scriptListFromUnknown(value: unknown): ScriptList | null {
   return { items: items as ScriptItem[], page, page_size: pageSize, total };
 }
 
+/** True when the operator authored the version; the server refuses to let an author review it (issue #386). Emails compare ignoring case. */
+export function isVersionAuthor(createdBy: string, operatorEmail: string): boolean {
+  return createdBy.toLowerCase() === operatorEmail.toLowerCase();
+}
+
 export function scriptState(script: ScriptItem): "deprecated" | "draft" | ScriptReviewState {
   if (script.deprecated_at) return "deprecated";
   return script.latest.review?.state ?? "draft";

@@ -72,6 +72,16 @@ Dashboard mutations pass through same-origin server handlers. Browser code
 never receives the bearer token. Readonly users can inspect; operators can
 create identities and versions; only admins can review or deprecate. None of
 these capabilities changes an operator's separate script-execution scope.
+
+An admin cannot review a version they authored. The review route returns 409
+`review_self_not_permitted` for both approve and reject when the reviewer's
+email matches the version's `created_by`, ignoring case. It writes no review
+row and records `script_library.review_refused` (script ID, version, code).
+The dashboard hides Approve and Reject on such a version and says another admin
+must review it. A deployment with a single admin therefore cannot approve its
+own scripts; a planned `allow_self_review` setting restores that for low and
+medium risk versions.
+
 Value preparation additionally requires an approved, non-deprecated exact
 version. Readonly users cannot submit values, and no endpoint decrypts or
 returns a value set to a browser.

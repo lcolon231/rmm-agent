@@ -46,6 +46,10 @@ from app.models.models import (  # noqa: E402
 
 ADMIN = "refusal-admin@nodelink.test"
 ADMIN_LOGIN = "admin-password"
+# An author cannot review their own version (issue #386), so approvals in
+# these tests come from a second admin.
+REVIEWER = "refusal-reviewer@nodelink.test"
+REVIEWER_LOGIN = "reviewer-password"
 TEST_ENCRYPTION_KEY = base64.urlsafe_b64encode(
     b"script-parameter-test-key-32-byt"
 ).decode()
@@ -72,6 +76,13 @@ async def client(monkeypatch):
                 is_platform_admin=True,
                 # Scheduling a script needs the explicit grant (issue #384).
                 script_execution_scope=ScriptExecutionScope.global_,
+            )
+        )
+        db.add(
+            Operator(
+                email=REVIEWER,
+                password_hash=hash_password(REVIEWER_LOGIN),
+                role=OperatorRole.admin,
             )
         )
         await db.commit()
@@ -121,9 +132,14 @@ async def _create_script(client, **overrides) -> dict:
 
 
 async def _approve(client, script_id: str, version: int = 1) -> None:
+    login = await client.post(
+        "/auth/login", json={"email": REVIEWER, "password": REVIEWER_LOGIN}
+    )
+    assert login.status_code == 200, login.text
     response = await client.post(
         f"/script-library/{script_id}/versions/{version}/review",
         json={"state": "approved", "reason": "Reviewed for refusal tests"},
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
     assert response.status_code == 200, response.text
 

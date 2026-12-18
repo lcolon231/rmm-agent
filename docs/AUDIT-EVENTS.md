@@ -132,6 +132,7 @@ and SHA-256/Merkle roots—remains readable.
 | `script_library.version_created` | `api/script_library.py` immutable version append | `script_id`, `version`, `language`, `content_sha256`, `content_bytes`, `tags`, `supported_platforms`, `parameter_count` |
 | `script_library.parameter_values_prepared` | `api/script_library.py` encrypted per-run parameter values | `script_id`, `version`, `parameter_value_set_id`, `request_id`, `provided_keys`, `defaulted_keys`, `secret_keys`, `values_fingerprint`, `expires_at` |
 | `script_library.reviewed` | `api/script_library.py` final review | `script_id`, `version`, `state`, `reason_sha256`, `reason_bytes` |
+| `script_library.review_refused` | `api/script_library.py` review refused because the reviewer authored the version | `script_id`, `version`, `code` |
 | `script_library.deprecated` | `api/script_library.py` terminal idempotent deprecation | `script_id`, `request_id`, `previous_record_version`, `record_version`, `reason_sha256`, `reason_bytes` |
 | `community.publisher_created` | `api/community_packages.py` publisher namespace registration | `publisher_id`, `slug` |
 | `community.publisher_key_added` | `api/community_packages.py` Ed25519 public key registration | `publisher_id`, `key_id`, `fingerprint` |

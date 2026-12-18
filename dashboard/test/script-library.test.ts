@@ -109,6 +109,13 @@ test("review and terminal deprecation require admins and bounded evidence", asyn
   assert.equal((await handleScriptDeprecate(request("/deprecate", { expected_record_version: 1, request_id: "request-1234", reason: "Superseded" }), "script-1", { getSession: session("admin"), deprecate: async () => script })).status, 200);
 });
 
+test("a refused self-review is explained, not reported as a stale record", async () => {
+  const refuse = async () => { throw Object.assign(new Error("refused"), { status: 409, code: "review_self_not_permitted" }); };
+  const response = await handleScriptReview(request("/review", { state: "approved", reason: "Reviewed safely" }), "script-1", 1, { getSession: session("admin"), review: refuse });
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /another admin must review it/);
+});
+
 test("an over-long reason is refused by name, not as a missing one", async () => {
   let reached = false;
   const guard = async () => { reached = true; return script; };

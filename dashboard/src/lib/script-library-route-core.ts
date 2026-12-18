@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { upstreamError } from "./bff-route-core.ts";
 import { isSameOrigin, requestOrigin } from "./dashboard-auth-core.ts";
 import { SCRIPT_REASON_MAX_LENGTH, scriptItemFromUnknown, scriptParameterValueSetFromUnknown, type ScriptReviewState } from "./script-library-core.ts";
 
@@ -18,6 +19,8 @@ function statusOf(error: unknown): number {
 
 function mappedError(error: unknown): Response {
   const status = statusOf(error);
+  if (status === 409 && upstreamError(error)?.code === "review_self_not_permitted")
+    return json({ error: "You saved this version, so another admin must review it." }, 409);
   if (status === 401) return json({ error: "Your session expired. Sign in again." }, 401);
   if (status === 403) return json({ error: "Your role cannot perform this library action." }, 403);
   if (status === 404) return json({ error: "This script or version is unavailable." }, 404);

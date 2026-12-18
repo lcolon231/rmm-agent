@@ -32,5 +32,5 @@ export default async function ScriptPage({ params, searchParams }: { params: Pro
       </section>
     );
   }
-  return <ScriptDetailView initialScript={script} latestContent={latestContent} role={session.operator.role} tab={tab} />;
+  return <ScriptDetailView initialScript={script} latestContent={latestContent} role={session.operator.role} operatorEmail={session.operator.email} tab={tab} />;
 }
