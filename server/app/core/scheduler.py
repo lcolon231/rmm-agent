@@ -138,7 +138,13 @@ def compute_next_run(cron_expr: str, tz_name: str, base_dt: datetime) -> datetim
             # Python weekday(): Monday=0, Sunday=6 -> convert to Sunday=0, Monday=1
             cron_dow = (curr.weekday() + 1) % 7
             if cron_dow in dows:
-                return curr.astimezone(timezone.utc)
+                # A wall time in the hour repeated when DST ends maps to two
+                # instants. Never return one at or before the base: the
+                # dispatcher would treat the task as due again on every sweep.
+                for fold in (0, 1):
+                    candidate = curr.replace(fold=fold).astimezone(timezone.utc)
+                    if candidate > base_dt:
+                        return candidate
         curr += timedelta(minutes=1)
 
     raise ValueError("No matching run time found for cron expression")

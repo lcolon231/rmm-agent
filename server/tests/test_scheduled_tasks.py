@@ -107,6 +107,20 @@ def test_cron_next_run_computation():
     assert next_daily == datetime(2026, 8, 9, 9, 0, 0, tzinfo=timezone.utc)
 
 
+def test_cron_next_run_is_after_base_in_the_repeated_dst_hour():
+    # 2026-11-01 01:00-01:59 happens twice in New York. 06:20 UTC is
+    # 01:20 EST, the second pass; 05:30 UTC (01:30 EDT) is already past.
+    base = datetime(2026, 11, 1, 6, 20, 0, tzinfo=timezone.utc)
+    next_run = compute_next_run("*/15 * * * *", "America/New_York", base)
+    assert next_run == datetime(2026, 11, 1, 6, 30, 0, tzinfo=timezone.utc)
+
+    # A fixed-time job that already ran at 01:45 EDT (05:45 UTC) waits for
+    # the next day instead of running again at 01:45 EST.
+    after_first = datetime(2026, 11, 1, 5, 45, 0, tzinfo=timezone.utc)
+    next_daily = compute_next_run("45 1 * * *", "America/New_York", after_first)
+    assert next_daily == datetime(2026, 11, 2, 6, 45, 0, tzinfo=timezone.utc)
+
+
 @pytest.mark.asyncio
 async def test_scheduled_task_crud_and_auth(client):
     async with AsyncSessionLocal() as db:
