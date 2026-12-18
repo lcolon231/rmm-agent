@@ -662,6 +662,20 @@ async def review_script_version(
     )
     if version is None:
         raise HTTPException(status_code=404, detail="Script version not found")
+    # Two-person rule (issue #386), as command approvals already refuse a
+    # requester's own approval. Versions record only the author's email until
+    # Phase 2 adds an operator ID, and email comparison ignores case.
+    if version.created_by.casefold() == operator.email.casefold():
+        code = "review_self_not_permitted"
+        await audit.record(
+            db,
+            action="script_library.review_refused",
+            **_request_evidence(request, operator),
+            detail={"script_id": script_id, "version": version_number, "code": code},
+        )
+        # The refusal is evidence: it must survive the request's rollback.
+        await db.commit()
+        raise HTTPException(status_code=409, detail={"code": code})
     reason_sha256, reason_bytes = _digest(body.reason)
     db.add(
         ScriptVersionReview(

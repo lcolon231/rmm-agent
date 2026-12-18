@@ -822,6 +822,11 @@ PRODUCER_DETAILS = {
         "state": "approved",
         "reason": SENTINEL,
     },
+    "script_library.review_refused": {
+        "script_id": ID1,
+        "version": 2,
+        "code": "review_self_not_permitted",
+    },
     "script_library.deprecated": {
         "script_id": ID1,
         "request_id": "request-12345687",

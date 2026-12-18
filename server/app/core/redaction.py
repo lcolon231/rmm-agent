@@ -592,6 +592,7 @@ AUDIT_DETAIL_SCHEMAS: dict[str, AuditDetailSchema] = {
     "script_library.reviewed": _schema(
         "script_id", "version", "state", "reason", digest_fields=("reason",),
     ),
+    "script_library.review_refused": _schema("script_id", "version", "code"),
     "script_library.deprecated": _schema(
         "script_id", "request_id", "previous_record_version", "record_version",
         "reason", digest_fields=("reason",),

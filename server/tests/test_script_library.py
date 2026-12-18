@@ -34,6 +34,8 @@ from app.models.models import (  # noqa: E402
     Operator,
     OperatorRole,
     ScriptParameterValueSet,
+    ScriptVersion,
+    ScriptVersionReview,
 )
 
 
@@ -57,6 +59,11 @@ async def clients(monkeypatch):
                     is_platform_admin=True,
                 ),
                 Operator(
+                    email="library-admin2@nodelink.test",
+                    password_hash=hash_password("admin2-password"),
+                    role=OperatorRole.admin,
+                ),
+                Operator(
                     email="library-operator@nodelink.test",
                     password_hash=hash_password("operator-password"),
                     role=OperatorRole.operator,
@@ -77,6 +84,7 @@ async def clients(monkeypatch):
         headers = {}
         for role, password in (
             ("admin", "admin-password"),
+            ("admin2", "admin2-password"),
             ("operator", "operator-password"),
             ("viewer", "viewer-password"),
         ):
@@ -246,6 +254,80 @@ async def test_technician_workflow_is_immutable_role_gated_and_audited(clients):
     serialized = str([event.detail for event in events])
     assert "Restart-Service" not in serialized
     assert "Superseded by managed policy" not in serialized
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["approved", "rejected"])
+async def test_an_admin_cannot_review_a_version_they_authored(clients, state):
+    client, headers = clients
+    created = await client.post(
+        "/script-library", json=_script_payload(), headers=headers["admin"]
+    )
+    assert created.status_code == 201, created.text
+    script_id = created.json()["id"]
+    review_path = f"/script-library/{script_id}/versions/1/review"
+
+    refused = await client.post(
+        review_path,
+        json={"state": state, "reason": "Looks fine to me"},
+        headers=headers["admin"],
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "review_self_not_permitted"
+
+    async with AsyncSessionLocal() as db:
+        reviews = await db.scalar(
+            select(func.count()).select_from(ScriptVersionReview)
+        )
+        refusal = (
+            await db.execute(
+                select(AuditEvent).where(
+                    AuditEvent.action == "script_library.review_refused"
+                )
+            )
+        ).scalar_one()
+    assert reviews == 0
+    assert refusal.detail == {
+        "script_id": script_id,
+        "version": 1,
+        "code": "review_self_not_permitted",
+    }
+
+    reviewed = await client.post(
+        review_path,
+        json={"state": state, "reason": "Second pair of eyes"},
+        headers=headers["admin2"],
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["latest"]["review"]["state"] == state
+
+
+@pytest.mark.asyncio
+async def test_self_review_is_refused_when_the_author_email_differs_in_case(
+    clients,
+):
+    client, headers = clients
+    created = await client.post(
+        "/script-library", json=_script_payload(), headers=headers["admin2"]
+    )
+    assert created.status_code == 201, created.text
+    script_id = created.json()["id"]
+    async with AsyncSessionLocal() as db:
+        version = (
+            await db.execute(
+                select(ScriptVersion).where(ScriptVersion.script_id == script_id)
+            )
+        ).scalar_one()
+        version.created_by = "Library-ADMIN@NodeLink.test"
+        await db.commit()
+
+    refused = await client.post(
+        f"/script-library/{script_id}/versions/1/review",
+        json={"state": "approved", "reason": "Looks fine to me"},
+        headers=headers["admin"],
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "review_self_not_permitted"
 
 
 @pytest.mark.asyncio

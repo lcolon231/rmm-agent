@@ -18,6 +18,8 @@ function statusOf(error: unknown): number {
 
 function mappedError(error: unknown): Response {
   const status = statusOf(error);
+  if (status === 409 && (error as { code?: unknown }).code === "review_self_not_permitted")
+    return json({ error: "You saved this version, so another admin must review it." }, 409);
   if (status === 401) return json({ error: "Your session expired. Sign in again." }, 401);
   if (status === 403) return json({ error: "Your role cannot perform this library action." }, 403);
   if (status === 404) return json({ error: "This script or version is unavailable." }, 404);
