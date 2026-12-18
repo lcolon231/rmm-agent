@@ -9,7 +9,7 @@ import { scriptBadge } from "@/lib/automation-presentation-core";
 import { draftsFromParameters, parameterPayload, ScriptParameterEditor } from "@/components/script-parameter-editor";
 import { languageLabel, platformsLabel } from "@/components/script-library-view";
 import {
-  formatScriptTimestamp, isScriptSelfReview, SCRIPT_REASON_MAX_LENGTH, scriptParameterValueSetFromUnknown, scriptState,
+  formatScriptTimestamp, isVersionAuthor, SCRIPT_REASON_MAX_LENGTH, scriptParameterValueSetFromUnknown, scriptState,
   type OperatorRole, type ScriptItem, type ScriptParameter, type ScriptParameterValueSet,
 } from "@/lib/script-library-core";
 
@@ -64,12 +64,12 @@ function ParameterInput({ parameter }: { parameter: ScriptParameter }) {
   return <Input label={parameter.label} hint={hint} name={parameter.key} type={parameter.kind === "secret" ? "password" : parameter.kind === "number" ? "number" : "text"} required={parameter.required} minLength={parameter.min_length ?? undefined} maxLength={parameter.max_length ?? undefined} min={parameter.minimum ?? undefined} max={parameter.maximum ?? undefined} autoComplete={parameter.kind === "secret" ? "new-password" : undefined} placeholder={parameter.has_default ? "Use version default" : undefined} />;
 }
 
-function StateNote({ script, selfAuthored }: { script: ScriptItem; selfAuthored: boolean }) {
+function StateNote({ script, blockedAsAuthor }: { script: ScriptItem; blockedAsAuthor: boolean }) {
   const review = script.latest.review;
   if (script.deprecated_at) {
     return <Note tone="off" title="Disabled">Retired by {script.deprecated_by ?? "an admin"} on {formatScriptTimestamp(script.deprecated_at)}. It is kept for the record, and no new versions or run values can be added.</Note>;
   }
-  if (!review && selfAuthored) {
+  if (!review && blockedAsAuthor) {
     return <Note tone="warn" title="Needs review by another admin">You saved this version, so another admin must review it. An admin cannot approve or reject a version they wrote. Until it is approved, values for its parameters cannot be prepared for a run.</Note>;
   }
   if (!review) {
@@ -95,8 +95,9 @@ export function ScriptDetailView({ initialScript, latestContent, role, operatorE
   const [prepared, setPrepared] = useState<ScriptParameterValueSet | null>(null);
   const base = `/scripts/${encodeURIComponent(initialScript.id)}`;
   // The server refuses self-review (issue #386); hide the controls rather than offer a doomed action.
-  const selfAuthored = isScriptSelfReview(latest.created_by, operatorEmail);
-  const canReview = role === "admin" && !latest.review && !initialScript.deprecated_at && !selfAuthored;
+  const awaitingReview = role === "admin" && !latest.review && !initialScript.deprecated_at;
+  const blockedAsAuthor = awaitingReview && isVersionAuthor(latest.created_by, operatorEmail);
+  const canReview = awaitingReview && !blockedAsAuthor;
   const canVersion = role !== "readonly" && !initialScript.deprecated_at;
 
   async function mutate(path: string, payload: unknown): Promise<string | null> {
@@ -188,7 +189,7 @@ export function ScriptDetailView({ initialScript, latestContent, role, operatorE
 
   const sourceTab = (
     <>
-      <StateNote script={initialScript} selfAuthored={role === "admin" && selfAuthored} />
+      <StateNote script={initialScript} blockedAsAuthor={blockedAsAuthor} />
       <Card
         title="Source (read-only)"
         sub={`Version ${latest.version} · ${languageLabel(latest.language)}`}

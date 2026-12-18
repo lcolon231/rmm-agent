@@ -301,6 +301,15 @@ async def test_an_admin_cannot_review_a_version_they_authored(clients, state):
     assert reviewed.status_code == 200, reviewed.text
     assert reviewed.json()["latest"]["review"]["state"] == state
 
+    # Once final, the version's state is the answer, not who is asking.
+    late = await client.post(
+        review_path,
+        json={"state": state, "reason": "Looks fine to me"},
+        headers=headers["admin"],
+    )
+    assert late.status_code == 409, late.text
+    assert late.json()["detail"]["code"] == "review_already_final"
+
 
 @pytest.mark.asyncio
 async def test_self_review_is_refused_when_the_author_email_differs_in_case(

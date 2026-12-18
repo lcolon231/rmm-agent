@@ -81,6 +81,7 @@ The dashboard hides Approve and Reject on such a version and says another admin
 must review it. A deployment with a single admin therefore cannot approve its
 own scripts; a planned `allow_self_review` setting restores that for low and
 medium risk versions.
+
 Value preparation additionally requires an approved, non-deprecated exact
 version. Readonly users cannot submit values, and no endpoint decrypts or
 returns a value set to a browser.
